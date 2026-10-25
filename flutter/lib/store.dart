@@ -6,7 +6,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'app_notice.dart';
+import 'app_update.dart';
 import 'cover_cache.dart';
+import 'stats_heartbeat.dart';
 import 'video_save.dart';
 import 'tools_local.dart';
 
@@ -18,6 +21,21 @@ class Store extends ChangeNotifier {
   String? toast;
   bool busy = false;
   bool loginPrompt = false;
+
+  final AppUpdateService _appUpdate = AppUpdateService();
+  final StatsHeartbeat _stats = StatsHeartbeat();
+  final AppNoticeStore _noticeStore = AppNoticeStore();
+  AppUpdateInfo? updatePrompt;
+  /// 当前更新弹窗是否强制（低于后台 minVersionCode）
+  bool updateForce = false;
+  bool updateDownloading = false;
+  double updateProgress = 0;
+  String appVersionLabel = 'v1.0.0';
+
+  AppNotice? notice;
+  AppNotice? noticePrompt;
+  bool noticeBannerVisible = false;
+  bool _noticeLaterThisSession = false;
 
   String phone = '';
   String code = '';
@@ -32,6 +50,9 @@ class Store extends ChangeNotifier {
   String docKey = '';
   String toolId = '';
   String toolTitle = '';
+  String teleprompterScript = '';
+  double teleprompterFontSize = 28;
+  double teleprompterSpeed = 40;
   String link = '';
 
   Map<String, dynamic>? user;
@@ -50,7 +71,7 @@ class Store extends ChangeNotifier {
   /// 本地已隐藏的下载记录 id（云端仍保留）
   Set<String> hiddenDownloadIds = {};
   List<Map<String, dynamic>> plans = [];
-  String selectedPlan = 'year';
+  String selectedPlan = 'pack30';
   Map<String, String> texts = {};
 
   Map<String, dynamic>? affiliate;
@@ -85,6 +106,11 @@ class Store extends ChangeNotifier {
     await p.setString('base', baseUrl);
     token = p.getString('token') ?? '';
     route = 'home';
+    try {
+      final name = await _appUpdate.localVersionName();
+      final code = await _appUpdate.localVersionCode();
+      appVersionLabel = 'v$name+$code';
+    } catch (_) {}
     notifyListeners();
     try {
       await loadPublic();
@@ -92,9 +118,20 @@ class Store extends ChangeNotifier {
         await loadUser();
         await loadDownloads();
       }
+      await reportHeartbeat(force: true);
+      await checkAppUpdate();
     } catch (e) {
       show(e.toString());
     }
+  }
+
+  /// 安装/活跃心跳；失败静默。force=true 时跳过 5 分钟节流（冷启动用）。
+  Future<void> reportHeartbeat({bool force = false}) async {
+    await _stats.ping(
+      _api(),
+      inviteCode: parseInviteCode(inviteInput),
+      force: force,
+    );
   }
 
   bool get loggedIn => token.isNotEmpty;
@@ -105,6 +142,24 @@ class Store extends ChangeNotifier {
     loginPrompt = false;
     go('login');
     if (authTab == 'register') fillInviteFromClipboard();
+  }
+
+  /// 打开后台配置的官方网站（默认 https://www.dcyzq.com/parse/）
+  Future<void> openWebsite() async {
+    var raw = t('contact.website', 'https://www.dcyzq.com/parse/').trim();
+    if (raw.isEmpty) raw = 'https://www.dcyzq.com/parse/';
+    if (!raw.contains('://')) raw = 'https://$raw';
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+      show('网站地址无效');
+      return;
+    }
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok) show('无法打开网站');
+    } catch (_) {
+      show('无法打开网站');
+    }
   }
 
   void dismissLoginPrompt() {
@@ -221,7 +276,11 @@ class Store extends ChangeNotifier {
   void openTool(String id, String title) {
     toolId = id;
     toolTitle = title;
-    go('tool');
+    if (id == 'teleprompter') {
+      go('teleprompter');
+    } else {
+      go('tool');
+    }
   }
 
   Future<void> sendCode() async {
@@ -275,6 +334,7 @@ class Store extends ChangeNotifier {
     route = _stack.isEmpty ? 'home' : _stack.removeLast();
     await loadDownloads();
     await loadPublic();
+    unawaited(reportHeartbeat(force: true));
     show(tip);
   }
 
@@ -392,11 +452,18 @@ class Store extends ChangeNotifier {
       return;
     }
     final images = asList(video['imageList']);
-    if (images.isNotEmpty) {
+    final contentType = (video['contentType'] ?? '').toString();
+    final url = (video['downloadUrl'] ?? video['videoUrl'] ?? '').toString();
+    // 视频笔记也会带封面进 imageList；有视频直链时优先下视频，避免当成图文。
+    final isAlbum = url.isEmpty &&
+        images.isNotEmpty &&
+        (contentType == 'image_post' ||
+            contentType == 'live_photo' ||
+            contentType.isEmpty);
+    if (isAlbum) {
       await _downloadAlbum(video, images, mode);
       return;
     }
-    final url = (video['downloadUrl'] ?? video['videoUrl'] ?? '').toString();
     if (url.isEmpty) {
       show('没有可下载的地址');
       return;
@@ -698,6 +765,8 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> onResume() async {
+    // 回到前台：活跃心跳（5 分钟内节流）
+    unawaited(reportHeartbeat());
     final id = payWatchOrderId;
     if (id == null || !loggedIn) return;
     try {
@@ -881,8 +950,108 @@ class Store extends ChangeNotifier {
     final map = asMap(all['map']);
     texts = map.map((k, v) => MapEntry(k, v.toString()));
     final list = asList(await _api().get('/api/plans'));
-    if (list.isNotEmpty) plans = list;
+    if (list.isNotEmpty) {
+      plans = list;
+      final types = list.map((p) => (p['type'] ?? '').toString()).toSet();
+      if (!types.contains(selectedPlan)) {
+        selectedPlan = (list.first['type'] ?? 'pack30').toString();
+      }
+    }
+    await _applyNotice(all);
     notifyListeners();
+  }
+
+  Future<void> _applyNotice(Map<String, dynamic> all) async {
+    final fromApi = asMap(all['notice']);
+    final n = fromApi.isNotEmpty
+        ? AppNotice.fromJson(fromApi)
+        : AppNotice.fromTexts(texts);
+    notice = n.usable ? n : null;
+    noticeBannerVisible =
+        notice != null && await _noticeStore.shouldShowBanner(notice!);
+    final needPrompt = notice != null &&
+        !_noticeLaterThisSession &&
+        await _noticeStore.shouldPrompt(notice!);
+    noticePrompt = needPrompt ? notice : null;
+  }
+
+  void openNoticeDialog() {
+    if (notice == null || !notice!.usable) return;
+    noticePrompt = notice;
+    notifyListeners();
+  }
+
+  Future<void> dismissNoticeRead() async {
+    final n = noticePrompt ?? notice;
+    noticePrompt = null;
+    notifyListeners();
+    if (n != null) await _noticeStore.markRead(n.id);
+  }
+
+  Future<void> dismissNoticeLater() async {
+    _noticeLaterThisSession = true;
+    noticePrompt = null;
+    notifyListeners();
+  }
+
+  Future<void> dismissNoticeBanner() async {
+    final n = notice;
+    noticeBannerVisible = false;
+    notifyListeners();
+    if (n != null) await _noticeStore.hideBanner(n.id);
+  }
+
+  /// [manual] 为 true 时忽略「稍后」记录，并提示已是最新。
+  Future<void> checkAppUpdate({bool manual = false}) async {
+    final remote = await _appUpdate.fetch(_api());
+    if (remote == null) {
+      if (manual) show('暂无法检查更新');
+      return;
+    }
+    final need = await _appUpdate.shouldPrompt(remote, ignoreSkip: manual);
+    if (!need) {
+      if (manual) show('已是最新版本 $appVersionLabel');
+      return;
+    }
+    updatePrompt = remote;
+    updateForce = await _appUpdate.isForceUpdate(remote);
+    notifyListeners();
+  }
+
+  Future<void> dismissAppUpdate() async {
+    if (updateForce) return;
+    final v = updatePrompt;
+    updatePrompt = null;
+    updateForce = false;
+    notifyListeners();
+    if (v != null) await _appUpdate.skip(v.versionCode);
+  }
+
+  Future<void> downloadAndInstallUpdate() async {
+    final remote = updatePrompt;
+    if (remote == null || !remote.canInstall) return;
+    if (updateDownloading) return;
+    updateDownloading = true;
+    updateProgress = 0;
+    notifyListeners();
+    try {
+      final file = await _appUpdate.downloadApk(
+        remote.downloadUrl,
+        onProgress: (p) {
+          updateProgress = p;
+          notifyListeners();
+        },
+      );
+      await _appUpdate.installApk(file);
+      updatePrompt = null;
+      updateForce = false;
+      await _appUpdate.skip(remote.versionCode);
+    } catch (e) {
+      show(e.toString());
+    } finally {
+      updateDownloading = false;
+      notifyListeners();
+    }
   }
 
   Future<void> loadUser() async {

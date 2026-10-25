@@ -8,6 +8,8 @@ import 'dart:io';
 import 'api.dart';
 import 'cover_cache.dart';
 import 'store.dart';
+import 'teleprompter_script_page.dart';
+import 'teleprompter_shoot_page.dart';
 import 'tools_local.dart';
 
 const ink = Color(0xFF1F2328);
@@ -21,9 +23,204 @@ const accentSoft = Color(0xFFE7F6EB);
 const warn = Color(0xFFF2994A);
 const warnSoft = Color(0xFFFFF4E8);
 
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.store});
   final Store store;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  Store get store => widget.store;
+  bool _dialogOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    store.addListener(_onStore);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onStore());
+  }
+
+  @override
+  void dispose() {
+    store.removeListener(_onStore);
+    super.dispose();
+  }
+
+  void _onStore() {
+    if (!mounted) return;
+    if (_dialogOpen) return;
+    if (store.updatePrompt != null && !store.updateDownloading) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showUpdateDialog());
+      return;
+    }
+    if (store.noticePrompt != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showNoticeDialog());
+    }
+  }
+
+  Future<void> _showUpdateDialog() async {
+    if (!mounted || _dialogOpen) return;
+    final info = store.updatePrompt;
+    if (info == null) return;
+    _dialogOpen = true;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return PopScope(
+          canPop: !store.updateForce,
+          child: ListenableBuilder(
+            listenable: store,
+            builder: (context, _) {
+              final downloading = store.updateDownloading;
+              final progress = store.updateProgress;
+              final force = store.updateForce;
+              return AlertDialog(
+                title: Text(
+                  force
+                      ? '当前版本已停用，请更新到 ${info.versionName}'
+                      : '发现新版本 ${info.versionName}',
+                ),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      info.changelog.trim().isEmpty
+                          ? (force
+                              ? '此版本已不再维护，请更新到最新版后继续使用。'
+                              : '有新版本可用，是否更新？')
+                          : info.changelog,
+                    ),
+                    if (downloading) ...[
+                      const SizedBox(height: 16),
+                      LinearProgressIndicator(
+                          value: progress > 0 ? progress : null),
+                      const SizedBox(height: 8),
+                      Text(
+                        progress > 0
+                            ? '下载中 ${(progress * 100).toStringAsFixed(0)}%'
+                            : '准备下载…',
+                        style: const TextStyle(color: ink2, fontSize: 12),
+                      ),
+                    ],
+                  ],
+                ),
+                actions: [
+                  if (!downloading && !force)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        store.dismissAppUpdate();
+                      },
+                      child: const Text('稍后'),
+                    ),
+                  TextButton(
+                    onPressed: downloading
+                        ? null
+                        : () async {
+                            await store.downloadAndInstallUpdate();
+                            // 仅成功清除 prompt 后关闭；失败则留在弹窗（强制更新可重试）
+                            if (ctx.mounted &&
+                                store.updatePrompt == null &&
+                                !store.updateDownloading) {
+                              Navigator.of(ctx).pop();
+                            }
+                          },
+                    child: Text(downloading ? '下载中' : '立即更新'),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+    _dialogOpen = false;
+    // 强制更新未完成则再次弹出；否则再检查公告
+    if (mounted) _onStore();
+  }
+
+  Future<void> _showNoticeDialog() async {
+    if (!mounted || _dialogOpen) return;
+    final info = store.noticePrompt;
+    if (info == null) return;
+    _dialogOpen = true;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: !info.force,
+      builder: (ctx) {
+        return AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+          contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: warnSoft,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text(
+                  '公告',
+                  style: TextStyle(
+                    color: warn,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                info.title.isEmpty ? '系统公告' : info.title,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 220),
+            child: SingleChildScrollView(
+              child: Text(
+                info.content.isEmpty ? '暂无内容' : info.content,
+                style: const TextStyle(color: ink2, fontSize: 13, height: 1.55),
+              ),
+            ),
+          ),
+          actions: [
+            if (!info.force)
+              TextButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  store.dismissNoticeLater();
+                },
+                child: const Text('稍后', style: TextStyle(color: ink2)),
+              ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                store.dismissNoticeRead();
+              },
+              child: const Text('知道了'),
+            ),
+          ],
+        );
+      },
+    );
+    _dialogOpen = false;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +238,8 @@ class AppShell extends StatelessWidget {
       'doc' => DocPage(store: store),
       'tools' => ToolsPage(store: store),
       'tool' => ToolWorkPage(store: store),
+      'teleprompter' => TeleprompterScriptPage(store: store),
+      'teleprompter_shoot' => TeleprompterShootPage(store: store),
       _ => HomePage(store: store),
     };
     return PopScope(
@@ -50,8 +249,11 @@ class AppShell extends StatelessWidget {
         store.handleSystemBack();
       },
       child: Scaffold(
-        backgroundColor: bg,
+        backgroundColor:
+            store.route == 'teleprompter_shoot' ? Colors.black : bg,
         body: SafeArea(
+          top: store.route != 'teleprompter_shoot',
+          bottom: store.route != 'teleprompter_shoot',
           child: Stack(
             children: [
               Column(
@@ -63,7 +265,9 @@ class AppShell extends StatelessWidget {
                       child: page,
                     ),
                   ),
-                  if (store.route != 'login') TabBarX(store: store),
+                  if (store.route != 'login' &&
+                      store.route != 'teleprompter_shoot')
+                    TabBarX(store: store),
                 ],
               ),
               if (store.toast != null)
@@ -300,7 +504,12 @@ class TabBarX extends StatelessWidget {
           'doc',
           'login'
         ].contains(store.route)) return true;
-    if (id == 'tools' && store.route == 'tool') return true;
+    if (id == 'tools' &&
+        (store.route == 'tool' ||
+            store.route == 'teleprompter' ||
+            store.route == 'teleprompter_shoot')) {
+      return true;
+    }
     return false;
   }
 }
@@ -382,24 +591,34 @@ class IconBtn extends StatelessWidget {
 }
 
 class PandaMark extends StatelessWidget {
-  const PandaMark({super.key, this.size = 30});
+  const PandaMark({super.key, this.size = 30, this.rounded = true});
   final double size;
+  /// 首页品牌用圆角；头像等需铺满圆形容器时用直角。
+  final bool rounded;
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(size: Size.square(size), painter: _PandaPainter());
+    return CustomPaint(
+        size: Size.square(size), painter: _PandaPainter(rounded: rounded));
   }
 }
 
 class _PandaPainter extends CustomPainter {
+  _PandaPainter({required this.rounded});
+  final bool rounded;
+
   @override
   void paint(Canvas canvas, Size size) {
     final r = size.width;
     final black = Paint()..color = primary;
     final white = Paint()..color = Colors.white;
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(r * 0.3)),
-        black);
+    if (rounded) {
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(r * 0.3)),
+          black);
+    } else {
+      canvas.drawRect(Offset.zero & size, black);
+    }
     canvas.drawCircle(Offset(r * 0.22, r * 0.16), r * 0.16, black);
     canvas.drawCircle(Offset(r * 0.78, r * 0.16), r * 0.16, black);
     canvas.drawOval(
@@ -409,7 +628,8 @@ class _PandaPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _PandaPainter oldDelegate) =>
+      oldDelegate.rounded != rounded;
 }
 
 class Cta extends StatelessWidget {
@@ -471,7 +691,7 @@ class LoginPage extends StatelessWidget {
         const Center(child: PandaMark(size: 64)),
         const SizedBox(height: 12),
         const Center(
-            child: Text('极速熊猫',
+            child: Text('极速喵',
                 style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800))),
         Center(
             child:
@@ -736,7 +956,7 @@ class HomePage extends StatelessWidget {
                 Text('极速',
                     style:
                         TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                Text('熊猫',
+                Text('喵',
                     style: TextStyle(
                         fontSize: 19,
                         fontWeight: FontWeight.w800,
@@ -744,6 +964,78 @@ class HomePage extends StatelessWidget {
               ]),
             ),
           ),
+          if (store.noticeBannerVisible && store.notice != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Material(
+                color: warnSoft,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: store.openNoticeDialog,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFF3D9B8)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          margin: const EdgeInsets.only(top: 5),
+                          decoration: const BoxDecoration(
+                            color: warn,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                store.notice!.title.isEmpty
+                                    ? '系统公告'
+                                    : store.notice!.title,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                store.notice!.bannerText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: ink2,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          onPressed: store.dismissNoticeBanner,
+                          icon: const Icon(Icons.close, size: 18, color: ink2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(20),
@@ -828,7 +1120,7 @@ class HomePage extends StatelessWidget {
           InfoCard(
               icon: Icons.download_outlined,
               title: '普通下载',
-              sub: store.t('download.normal_rule', '标准速度 · 首次 3 次 · 每日送 1 次'),
+              sub: store.t('download.normal_rule', '新用户赠 5 次 · 用完后每日送 1 次'),
               badge: '免费',
               badgeColor: accent,
               onTap: store.parseLink),
@@ -1311,8 +1603,18 @@ class _PreviewPageState extends State<PreviewPage> {
     final fromDownload = v['fromDownload'] == true;
     final imageList = asList(v['imageList']);
     final contentType = (v['contentType'] ?? '').toString();
-    final isImagePost = imageList.isNotEmpty;
-    final isLivePhoto = contentType == 'live_photo' || imageList.any((item) => (item['livePhotoUrl'] ?? item['live_photo_url'] ?? '').toString().isNotEmpty);
+    final videoLink = (v['downloadUrl'] ?? v['videoUrl'] ?? '').toString();
+    final isLivePhoto = contentType == 'live_photo' ||
+        imageList.any((item) =>
+            (item['livePhotoUrl'] ?? item['live_photo_url'] ?? '')
+                .toString()
+                .isNotEmpty);
+    // 有视频直链时按视频预览/下载；仅纯图文或实况才走相册 UI。
+    final isImagePost = videoLink.isEmpty &&
+        imageList.isNotEmpty &&
+        (contentType == 'image_post' ||
+            contentType == 'live_photo' ||
+            contentType.isEmpty);
     final title = (v['title'] ?? '未命名视频').toString();
     final author = (asMap(v['author'])['nickname'] ?? '未知作者').toString();
     final source = (v['platform'] ?? '未知平台').toString();
@@ -1933,7 +2235,9 @@ class _MeGearState extends State<_MeGear> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
-    final version = store.t('common.version', 'v1.0.0');
+    final version = store.appVersionLabel.isNotEmpty
+        ? store.appVersionLabel
+        : store.t('common.version', 'v1.0.0');
     return PopupMenuButton<String>(
       tooltip: '设置',
       padding: EdgeInsets.zero,
@@ -1941,7 +2245,9 @@ class _MeGearState extends State<_MeGear> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       onSelected: (value) async {
         if (value == 'about') {
-          store.show('极速熊猫 $version');
+          store.show('极速喵 $version');
+        } else if (value == 'update') {
+          await store.checkAppUpdate(manual: true);
         } else if (value == 'cache') {
           await store.clearCache();
           await _loadSize();
@@ -1950,7 +2256,8 @@ class _MeGearState extends State<_MeGear> {
         }
       },
       itemBuilder: (context) => [
-        PopupMenuItem(value: 'about', child: Text('关于极速熊猫  $version')),
+        PopupMenuItem(value: 'about', child: Text('关于极速喵  $version')),
+        const PopupMenuItem(value: 'update', child: Text('检查更新')),
         PopupMenuItem(
           value: 'cache',
           child: Row(
@@ -2032,6 +2339,15 @@ String _contactQrTip(Store store) {
   return tip;
 }
 
+String _websiteHint(Store store) {
+  var url = store.t('contact.website', 'https://www.dcyzq.com/parse/').trim();
+  if (url.isEmpty) url = 'https://www.dcyzq.com/parse/';
+  url = url.replaceFirst(RegExp(r'^https?://'), '');
+  if (url.endsWith('/')) url = url.substring(0, url.length - 1);
+  if (url.length > 28) return '${url.substring(0, 28)}…';
+  return url;
+}
+
 class MePage extends StatelessWidget {
   const MePage({super.key, required this.store});
   final Store store;
@@ -2058,10 +2374,9 @@ class MePage extends StatelessWidget {
                     border: Border.all(color: line)),
                 child: Row(
                   children: [
-                    const CircleAvatar(
-                        radius: 30,
-                        backgroundColor: Color(0xFFF0F0F0),
-                        child: PandaMark(size: 40)),
+                    const ClipOval(
+                      child: PandaMark(size: 72, rounded: false),
+                    ),
                     const SizedBox(width: 14),
                     Expanded(
                         child: Column(
@@ -2069,7 +2384,7 @@ class MePage extends StatelessWidget {
                             children: [
                           Text(
                             store.loggedIn
-                                ? (u['nickname'] ?? '熊猫用户').toString()
+                                ? (u['nickname'] ?? '喵用户').toString()
                                 : '点击登录 / 注册',
                             style: const TextStyle(
                                 fontSize: 17, fontWeight: FontWeight.w800),
@@ -2128,10 +2443,15 @@ class MePage extends StatelessWidget {
           _group([
             _row(
                 Icons.info_outline,
-                '关于极速熊猫',
+                '关于极速喵',
                 store.t('common.version', 'v1.0.0'),
                 () =>
-                    store.show('极速熊猫 ${store.t('common.version', 'v1.0.0')}')),
+                    store.show('极速喵 ${store.t('common.version', 'v1.0.0')}')),
+            _row(
+                Icons.language,
+                '官方网站',
+                _websiteHint(store),
+                store.openWebsite),
             _row(Icons.description_outlined, '用户协议', '',
                 () => store.openDoc('legal.agreement', '用户协议')),
             _row(Icons.shield_outlined, '隐私政策', '',
@@ -2321,12 +2641,28 @@ class VipPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final plans = store.plans.isEmpty
         ? [
-            {'type': 'month', 'name': '月卡', 'desc': '适合短期体验', 'amount': 19.9},
-            {'type': 'half', 'name': '半年卡', 'desc': '折合每月约 ¥9.8', 'amount': 59},
+            {
+              'type': 'pack30',
+              'name': '30次卡',
+              'desc': '加 30 次普通解析/下载',
+              'amount': 4.9
+            },
+            {
+              'type': 'pack100',
+              'name': '100次卡',
+              'desc': '加 100 次普通解析/下载',
+              'amount': 9.9
+            },
+            {
+              'type': 'month',
+              'name': '月卡',
+              'desc': '30 天无限解析 · 可加速下载',
+              'amount': 19.9
+            },
             {
               'type': 'year',
               'name': '年卡',
-              'desc': '折合每月约 ¥8.25 · 最划算',
+              'desc': '365 天无限解析 · 可加速下载',
               'amount': 99
             },
           ]
@@ -2354,13 +2690,13 @@ class VipPage extends StatelessWidget {
                     backgroundColor: Color(0x33F2994A),
                     child: Icon(Icons.workspace_premium, color: warn)),
                 const SizedBox(height: 12),
-                Text(store.t('plan.title', '极速熊猫 VIP'),
+                Text(store.t('plan.title', '极速喵 VIP'),
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 20,
                         fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
-                Text(store.t('plan.subtitle', '解锁加速下载 · 原画质 · 无限次解析'),
+                Text(store.t('plan.subtitle', '次数卡加次数 · 会员无限解析与加速'),
                     style: TextStyle(
                         color: Colors.white.withOpacity(0.7), fontSize: 13)),
                 const SizedBox(height: 10),
@@ -2378,7 +2714,7 @@ class VipPage extends StatelessWidget {
             SizedBox(width: 10),
             Expanded(child: _Perk(title: '原画质', sub: '无损下载')),
             SizedBox(width: 10),
-            Expanded(child: _Perk(title: '无限解析', sub: '不限次数')),
+            Expanded(child: _Perk(title: '会员无限', sub: '次数卡另购')),
           ]),
           const Padding(
               padding: EdgeInsets.only(top: 18, bottom: 12),
@@ -2495,7 +2831,7 @@ class AffiliatePage extends StatelessWidget {
     final shareText = (a['shareText'] ?? '').toString().isNotEmpty
         ? (a['shareText'] ?? '').toString()
         : (inviteLink.isNotEmpty
-            ? '「极速熊猫」下载神器，用我的邀请码 $inviteCode 开通会员 👉 $inviteLink'
+            ? '「极速喵」下载神器，用我的邀请码 $inviteCode 开通会员 👉 $inviteLink'
             : '');
     return PageScroll(
       child: Column(
@@ -2516,7 +2852,7 @@ class AffiliatePage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('推广极速熊猫，轻松赚佣金',
+                const Text('推广极速喵，轻松赚佣金',
                     style: TextStyle(
                         color: Colors.white,
                         fontSize: 19,
@@ -3139,6 +3475,14 @@ class FeedbackPage extends StatelessWidget {
 }
 
 const _toolItems = [
+  (
+    'teleprompter',
+    '提词拍摄',
+    '口播录制 · 匀速提词',
+    Icons.videocam_outlined,
+    accentSoft,
+    accent
+  ),
   ('compress', '图片压缩', '控制质量或目标体积', Icons.compress, accentSoft, accent),
   (
     'convert',
@@ -3317,7 +3661,7 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
   String format = 'jpg';
   int width = 1080;
   int rotate = 90;
-  String watermark = '极速熊猫';
+  String watermark = '极速喵';
   String idSize = '1cun';
   int bgColor = 0xFFFFFFFF;
   bool stitchVertical = true;
@@ -3520,7 +3864,7 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
           Field(
               label: '水印文字',
               value: watermark,
-              hint: '极速熊猫',
+              hint: '极速喵',
               onChanged: (v) => watermark = v)
         ];
       case 'idphoto':

@@ -1,5 +1,11 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <!-- Android 13+ (API 33+) 走 READ_MEDIA_*；保存到相册由 MediaStore 完成，无需写权限。 -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
@@ -7,10 +13,11 @@
     <!-- Android 10~12 需要读权限；32 是 READ_EXTERNAL_STORAGE 的最后有效版本。 -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <!-- Android 9 及以下才需要写权限。image_gallery_saver 自带的是 maxSdkVersion=29，
-         这里显式声明到 32，避免 Android 10~12 机型因权限缺失而静默保存失败。 -->
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+         这里显式声明到 32，避免 Android 10~12 机型因权限缺失而静默保存失败。
+         camera 插件声明 maxSdkVersion=28，用 tools:replace 统一为 32。 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" tools:replace="android:maxSdkVersion"/>
     <application
-        android:label="极速熊猫"
+        android:label="极速喵"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"

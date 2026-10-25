@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>提词拍摄 · UI 预览</title>
+  <style>
+    :root { --ink:#1F2328; --ink2:#5B6470; --line:#EEF0F3; --bg:#F5F6F8; --accent:#3FAE5A; --primary:#2B2B2B; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:"Segoe UI","PingFang SC",sans-serif; background:#e8eaed; color:var(--ink); }
+    h1 { text-align:center; font-size:18px; margin:20px 0 8px; }
+    .hint { text-align:center; color:var(--ink2); font-size:13px; margin-bottom:20px; }
+    .row { display:flex; gap:28px; justify-content:center; flex-wrap:wrap; padding:0 16px 40px; }
+    .phone { width:320px; height:640px; background:#111; border-radius:28px; overflow:hidden; box-shadow:0 16px 40px rgba(0,0,0,.18); position:relative; border:8px solid #222; }
+    .phone.light { background:var(--bg); }
+    .bar { height:48px; display:flex; align-items:center; justify-content:center; position:relative; font-weight:800; font-size:16px; }
+    .bar .back { position:absolute; left:10px; font-size:14px; color:var(--ink2); }
+    .pad { padding:12px 16px 20px; }
+    .desc { color:var(--ink2); font-size:12px; line-height:1.4; margin-bottom:10px; }
+    textarea { width:100%; height:220px; border:1px solid var(--line); border-radius:14px; padding:12px; font-size:15px; resize:none; }
+    .label { display:flex; justify-content:space-between; font-size:13px; font-weight:700; margin-top:12px; }
+    .label span { font-weight:500; color:var(--ink2); }
+    .chips { display:flex; gap:8px; margin-top:8px; }
+    .chip { padding:6px 12px; border-radius:16px; background:#fff; border:1px solid var(--line); font-size:12px; font-weight:700; }
+    .chip.on { background:#E7F6EB; color:var(--accent); border-color:transparent; }
+    .btn { margin-top:18px; height:46px; border:0; border-radius:14px; width:100%; background:var(--primary); color:#fff; font-weight:800; font-size:15px; }
+    .preview { position:absolute; inset:0; background:linear-gradient(160deg,#3a3a3a,#1a1a1a 40%,#2c2c2c); }
+    .preview::after { content:""; position:absolute; inset:0; background:radial-gradient(circle at 50% 42%, rgba(255,220,190,.25), transparent 42%); }
+    .script { position:absolute; left:20px; right:20px; top:100px; bottom:150px; color:#fff; text-align:center; font-size:22px; font-weight:700; line-height:1.5; text-shadow:0 2px 8px #000; overflow:hidden; }
+    .script .roll { animation:roll 12s linear infinite; }
+    @keyframes roll { from { transform:translateY(40%); } to { transform:translateY(-80%); } }
+    .top { position:absolute; top:10px; left:8px; right:8px; display:flex; gap:6px; align-items:center; z-index:2; }
+    .ico, .pill { background:rgba(0,0,0,.45); color:#fff; border-radius:16px; font-size:11px; font-weight:700; padding:8px 10px; }
+    .ico { width:36px; height:36px; border-radius:50%; display:grid; place-items:center; padding:0; }
+    .top .spacer { flex:1; }
+    .bottom { position:absolute; left:0; right:0; bottom:18px; text-align:center; z-index:2; color:#fff; }
+    .rec { width:72px; height:72px; margin:8px auto 0; border:4px solid #fff; border-radius:50%; display:grid; place-items:center; }
+    .rec i { width:56px; height:56px; background:#E53935; border-radius:50%; display:block; }
+    .cap { font-size:11px; opacity:.85; margin-top:6px; }
+    .tag { position:absolute; top:12px; left:50%; transform:translateX(-50%); background:#fff; color:var(--ink); font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; z-index:3; }
+  </style>
+</head>
+<body>
+  <h1>极速喵 · 提词拍摄 UI 预览</h1>
+  <p class="hint">左：台本页 · 右：拍摄预览页（叠字匀速滚动；点录制才写入相册）。真机相机需 Android 调试。</p>
+  <div class="row">
+    <div>
+      <div class="phone light">
+        <div class="tag">1 台本</div>
+        <div class="bar"><span class="back">‹</span>提词拍摄</div>
+        <div class="pad">
+          <div class="desc">粘贴口播台本，拍摄时叠在镜头上匀速滚动（成片不含字幕）</div>
+          <textarea readonly>大家好，欢迎来到今天的分享。
+今天我想和你聊聊短视频口播的三个小技巧。
+第一，把一句长话拆成短句。
+第二，眼睛看镜头，偶尔瞄提词。
+第三，语速稳一点，比赶更重要。</textarea>
+          <div class="label">字号 <span>28</span></div>
+          <div class="label">速度 <span>40 px/s</span></div>
+          <div class="chips">
+            <span class="chip">慢</span>
+            <span class="chip on">中</span>
+            <span class="chip">快</span>
+          </div>
+          <button class="btn" type="button">开始拍摄</button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="phone">
+        <div class="tag">2 拍摄预览</div>
+        <div class="preview"></div>
+        <div class="top">
+          <div class="ico">✕</div>
+          <div class="spacer"></div>
+          <div class="pill">字-</div>
+          <div class="pill">字+</div>
+          <div class="pill">慢</div>
+          <div class="pill">快</div>
+          <div class="ico">▶</div>
+          <div class="ico">↻</div>
+        </div>
+        <div class="script">
+          <div class="roll">
+            大家好，欢迎来到今天的分享。<br/><br/>
+            今天我想和你聊聊短视频口播的三个小技巧。<br/><br/>
+            第一，把一句长话拆成短句。<br/><br/>
+            第二，眼睛看镜头，偶尔瞄提词。<br/><br/>
+            第三，语速稳一点，比赶更重要。
+          </div>
+        </div>
+        <div class="bottom">
+          <div class="rec"><i></i></div>
+          <div class="cap">点击录制（自动开滚）· 成片无字幕</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
