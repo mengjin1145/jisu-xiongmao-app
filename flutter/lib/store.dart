@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
@@ -12,6 +15,9 @@ import 'cover_cache.dart';
 import 'stats_heartbeat.dart';
 import 'video_save.dart';
 import 'tools_local.dart';
+
+/// 客户端来源，交给后端记到用户/解析；小程序端传 mp
+const String kClientSource = 'app';
 
 class Store extends ChangeNotifier {
   String baseUrl = defaultBaseUrl();
@@ -30,7 +36,7 @@ class Store extends ChangeNotifier {
   bool updateForce = false;
   bool updateDownloading = false;
   double updateProgress = 0;
-  String appVersionLabel = 'v1.0.0';
+  String appVersionLabel = 'v1.0.2';
 
   AppNotice? notice;
   AppNotice? noticePrompt;
@@ -45,15 +51,42 @@ class Store extends ChangeNotifier {
   String password = '';
   String password2 = '';
   String inviteInput = '';
-  String authTab = 'login'; // login | register | reset
+  /// code=验证码登录 | password=密码登录 | reset=找回密码
+  String authTab = 'code';
+  /// 登录前须勾选用户协议与隐私政策（默认已勾选，可取消）
+  bool agreeLegal = true;
+  /// 密码登录是否明文显示密码
+  bool showPassword = false;
   String docTitle = '';
   String docKey = '';
   String toolId = '';
   String toolTitle = '';
+  /// 应用内打开外链
+  String webUrl = '';
+  String webTitle = '';
   String teleprompterScript = '';
   double teleprompterFontSize = 28;
   double teleprompterSpeed = 40;
+  /// true = 智能跟语速；false = 匀速
+  bool teleprompterSmart = false;
+  /// 后台 ASR：device / xfyun / aliyun / tencent
+  String asrProvider = 'device';
+  String asrLabel = '端上引擎';
+  String asrHint = '';
   String link = '';
+  /// 已消费过的剪贴板原文；相同内容不再自动填入输入框，避免解析后反复粘贴同一条
+  String lastConsumedClipboard = '';
+  /// 首页「加速下载」进入：解析成功后自动走加速下载
+  bool preferFastAfterParse = false;
+  /// 解析预览：次数用完时弹出「看广告 / 开通免广告」
+  bool adGatePrompt = false;
+  /// 看广告下载成功后：一次「开通免广告」引导
+  bool noAdGuidePrompt = false;
+  /// 已去小程序看广告，回 App 后自动继续下载
+  bool awaitingAdReturn = false;
+  String pendingDownloadMode = 'normal';
+  /// 刚通过看广告获得次数，下一次普通下载成功后引导「开通免广告」
+  bool pendingNoAdGuide = false;
 
   Map<String, dynamic>? user;
   Map<String, dynamic>? parsed;
@@ -67,12 +100,15 @@ class Store extends ChangeNotifier {
   String? playingUrl;
   String? playingTitle;
   final Map<String, String> localVideos = {};
+  /// taskId → 原始分享链接，供下载详情「重新解析」使用
+  final Map<String, String> localSourceUrls = {};
 
   /// 本地已隐藏的下载记录 id（云端仍保留）
   Set<String> hiddenDownloadIds = {};
   List<Map<String, dynamic>> plans = [];
   String selectedPlan = 'pack30';
   Map<String, String> texts = {};
+  List<Map<String, dynamic>> homeCarousel = [];
 
   Map<String, dynamic>? affiliate;
   List<Map<String, dynamic>> commissions = [];
@@ -112,14 +148,22 @@ class Store extends ChangeNotifier {
       appVersionLabel = 'v$name+$code';
     } catch (_) {}
     notifyListeners();
+    // 首页先出壳；配置/用户/下载并行拉，更新与心跳不挡首屏
+    unawaited(_bootAfterPrefs());
+  }
+
+  Future<void> _bootAfterPrefs() async {
     try {
       await loadPublic();
       if (token.isNotEmpty) {
-        await loadUser();
-        await loadDownloads();
+        await Future.wait([
+          loadUser(),
+          _loadLocalVideos(),
+          loadDownloads(),
+        ]);
       }
-      await reportHeartbeat(force: true);
-      await checkAppUpdate();
+      unawaited(reportHeartbeat(force: true));
+      unawaited(checkAppUpdate());
     } catch (e) {
       show(e.toString());
     }
@@ -136,12 +180,65 @@ class Store extends ChangeNotifier {
 
   bool get loggedIn => token.isNotEmpty;
 
+  bool get hasPassword {
+    final u = user;
+    if (u == null) return false;
+    final v = u['hasPassword'] ?? u['has_password'];
+    return v == true || v == 1 || v == '1' || v == 'true';
+  }
+
+  /// 设置页展示用版本号（不含 build）
+  String get appVersionShort {
+    final label =
+        appVersionLabel.isNotEmpty ? appVersionLabel : t('common.version', 'v1.0.0');
+    final i = label.indexOf('+');
+    return i > 0 ? label.substring(0, i) : label;
+  }
+
   void refresh() => notifyListeners();
 
   void openLogin() {
     loginPrompt = false;
+    if (authTab != 'code' && authTab != 'password' && authTab != 'reset') {
+      authTab = 'code';
+    }
     go('login');
-    if (authTab == 'register') fillInviteFromClipboard();
+    if (authTab == 'code') fillInviteFromClipboard();
+  }
+
+  void openSettings() => go('settings');
+
+  void openSetPassword() {
+    if (!loggedIn) {
+      openLogin();
+      return;
+    }
+    final raw = (user?['phone'] ?? '').toString();
+    phone = raw;
+    code = '';
+    password = '';
+    password2 = '';
+    go('set-password');
+  }
+
+  void openBindEmail() {
+    if (!loggedIn) {
+      openLogin();
+      return;
+    }
+    phone = (user?['email'] ?? '').toString();
+    code = '';
+    go('bind-email');
+  }
+
+  String get boundEmail {
+    final v = (user?['email'] ?? '').toString().trim();
+    return v;
+  }
+
+  Future<void> openSystemNotificationSettings() async {
+    final ok = await openAppSettings();
+    if (!ok) show('请到系统设置中重新授权通知');
   }
 
   /// 打开后台配置的官方网站（默认 https://www.dcyzq.com/parse/）
@@ -149,17 +246,102 @@ class Store extends ChangeNotifier {
     var raw = t('contact.website', 'https://www.dcyzq.com/parse/').trim();
     if (raw.isEmpty) raw = 'https://www.dcyzq.com/parse/';
     if (!raw.contains('://')) raw = 'https://$raw';
+    await openInAppWeb(raw, title: '官方网站');
+  }
+
+  /// http/https 外链：默认应用内打开；支付 H5 / 微信 scheme 仍走系统。
+  Future<void> openInAppWeb(String url, {String? title}) async {
+    var raw = url.trim();
+    if (raw.isEmpty) {
+      show('链接无效');
+      return;
+    }
+    if (!raw.contains('://')) raw = 'https://$raw';
     final uri = Uri.tryParse(raw);
     if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
-      show('网站地址无效');
+      show('链接无效');
+      return;
+    }
+    webUrl = uri.toString();
+    webTitle = (title ?? '').trim().isNotEmpty
+        ? title!.trim()
+        : (uri.host.isNotEmpty ? uri.host : '网页');
+    go('webview');
+  }
+
+  /// 备选：用系统浏览器打开当前或指定外链
+  Future<void> openExternalBrowser([String? url]) async {
+    var raw = (url ?? webUrl).trim();
+    if (raw.isEmpty) {
+      show('链接无效');
+      return;
+    }
+    if (!raw.contains('://')) raw = 'https://$raw';
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+      show('链接无效');
       return;
     }
     try {
       final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!ok) show('无法打开网站');
+      if (!ok) show('无法打开浏览器');
     } catch (_) {
-      show('无法打开网站');
+      show('无法打开浏览器');
     }
+  }
+
+  /// 非会员剩余解析次数（会员视为无限）
+  int remainingQuota() {
+    final u = user;
+    if (u == null) return 0;
+    if (u['vipActive'] == true || u['isVip'] == true) return -1;
+    final raw = u['remaining'] ?? u['downloadQuota'] ?? 0;
+    if (raw is int) return raw < 0 ? 0 : raw;
+    return int.tryParse('$raw')?.clamp(0, 999999) ?? 0;
+  }
+
+  /// 看广告领次数：跳转微信小程序任务中心
+  Future<void> openMpWatchAd() async {
+    await openMpPath(
+      'pages/tasks/tasks',
+      failTip: '请打开微信小程序「任务中心」看广告领次数',
+    );
+  }
+
+  /// 打开微信小程序指定页面
+  Future<void> openMpPath(String path, {String? failTip}) async {
+    final jump =
+        path.trim().replaceFirst(RegExp(r'^/'), '').trim();
+    final target = jump.isEmpty ? 'pages/index/index' : jump;
+    show('正在打开微信小程序…');
+    try {
+      final data = await _api().get(
+          '/api/config/mp-open-link?path=${Uri.encodeComponent(target)}');
+      final seen = <String>{};
+      final candidates = <String>[];
+      for (final k in ['launch', 'url', 'openlink', 'fallback', 'plain']) {
+        final v = (data[k] ?? '').toString().trim();
+        if (v.isEmpty || !seen.add(v)) continue;
+        candidates.add(v);
+      }
+      for (final raw in candidates) {
+        final uri = Uri.tryParse(raw);
+        if (uri == null) continue;
+        try {
+          final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+          if (ok) return;
+        } catch (_) {
+          /* try next */
+        }
+      }
+    } catch (_) {
+      // 接口失败时走微信兜底
+    }
+    try {
+      await launchUrl(Uri.parse('weixin://'),
+          mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    show(failTip ?? '请手动打开微信小程序「极速熊猫」');
   }
 
   void dismissLoginPrompt() {
@@ -169,8 +351,25 @@ class Store extends ChangeNotifier {
 
   void setAuthTab(String tab) {
     authTab = tab;
+    if (tab != 'password') showPassword = false;
     notifyListeners();
-    if (tab == 'register') fillInviteFromClipboard();
+    if (tab == 'code') fillInviteFromClipboard();
+  }
+
+  void toggleAgreeLegal() {
+    agreeLegal = !agreeLegal;
+    notifyListeners();
+  }
+
+  void toggleShowPassword() {
+    showPassword = !showPassword;
+    notifyListeners();
+  }
+
+  bool _ensureAgreeLegal() {
+    if (agreeLegal) return true;
+    show('请先勾选同意用户服务协议与隐私政策');
+    return false;
   }
 
   /// 从剪贴板识别邀请码或邀请链接，自动填入注册页邀请码框。
@@ -202,7 +401,7 @@ class Store extends ChangeNotifier {
     route = id;
     notifyListeners();
     _enter(id);
-    if (id == 'login' && authTab == 'register') fillInviteFromClipboard();
+    if (id == 'login' && authTab == 'code') fillInviteFromClipboard();
   }
 
   void tab(String id) {
@@ -283,19 +482,39 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<void> sendCode() async {
+  Future<void> sendCode({String? scene}) async {
     if (codeLeft > 0 || codeSending) return;
-    if (!RegExp(r'^1\d{10}$').hasMatch(phone)) {
+    final account = phone.trim();
+    final useScene = scene ??
+        (authTab == 'reset'
+            ? 'reset'
+            : authTab == 'code'
+                ? 'login'
+                : 'register');
+    final isPhone = RegExp(r'^1\d{10}$').hasMatch(account);
+    final isEmail =
+        RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(account);
+    if (useScene == 'reset') {
+      if (!isPhone && !isEmail) {
+        show('请输入手机号或邮箱');
+        return;
+      }
+    } else if (!isPhone) {
       show('手机号格式不正确');
       return;
     }
-    final scene = authTab == 'reset' ? 'reset' : 'register';
     codeSending = true;
     notifyListeners();
     try {
-      await _api()
-          .post('/api/user/send-code', {'phone': phone, 'scene': scene});
-      show('验证码已发送');
+      final data = await _api().post('/api/user/send-code', {
+        'account': account,
+        'phone': isPhone ? account : null,
+        'scene': useScene,
+      });
+      final tip = (data['tip'] ?? '').toString().trim();
+      show(tip.isNotEmpty
+          ? tip
+          : (isEmail ? '验证码已发送到邮箱' : '验证码已发送'));
       _startCodeCountdown();
     } catch (e) {
       show(e.toString().replaceFirst('Exception: ', ''));
@@ -303,6 +522,104 @@ class Store extends ChangeNotifier {
       codeSending = false;
       notifyListeners();
     }
+  }
+
+  Future<void> sendCodeForSetPassword() => sendCode(scene: 'reset');
+
+  Future<void> sendBindEmailCode() async {
+    if (codeLeft > 0 || codeSending) return;
+    final email = phone.trim();
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      show('邮箱格式不正确');
+      return;
+    }
+    codeSending = true;
+    notifyListeners();
+    try {
+      final data =
+          await _api().post('/api/user/send-bind-email-code', {'email': email});
+      final tip = (data['tip'] ?? '').toString().trim();
+      show(tip.isNotEmpty ? tip : '验证码已发送到邮箱');
+      _startCodeCountdown();
+    } catch (e) {
+      show(e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      codeSending = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> bindEmail() async {
+    if (!loggedIn) {
+      openLogin();
+      return;
+    }
+    final email = phone.trim();
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      show('邮箱格式不正确');
+      return;
+    }
+    if (code.length < 4) {
+      show('请输入验证码');
+      return;
+    }
+    await _run(() async {
+      final data = await _api().post('/api/user/bind-email', {
+        'email': email,
+        'code': code,
+      });
+      user = asMap(data);
+      if (user == null || user!.isEmpty) {
+        await loadUser();
+      }
+      code = '';
+      show('邮箱已绑定');
+      back();
+    });
+  }
+
+  Future<void> setPasswordFromSettings() async {
+    if (!loggedIn) {
+      openLogin();
+      return;
+    }
+    final raw = (user?['phone'] ?? phone).toString();
+    if (!RegExp(r'^1\d{10}$').hasMatch(raw)) {
+      show('手机号无效，请重新登录后再试');
+      return;
+    }
+    if (code.length < 4) {
+      show('请输入验证码');
+      return;
+    }
+    if (password.length < 6) {
+      show('密码至少 6 位');
+      return;
+    }
+    if (password != password2) {
+      show('两次输入的密码不一致');
+      return;
+    }
+    final firstSet = !hasPassword;
+    await _run(() async {
+      final data = await _api().post('/api/user/reset-password', {
+        'phone': raw,
+        'code': code,
+        'password': password,
+      });
+      token = (data['token'] ?? token).toString();
+      user = asMap(data['user']);
+      if (user != null) {
+        user = {...user!, 'hasPassword': true};
+      }
+      final p = await prefs();
+      if (token.isNotEmpty) await p.setString('token', token);
+      code = '';
+      password = '';
+      password2 = '';
+      show(firstSet ? '密码已设置' : '密码已修改');
+      back();
+    });
   }
 
   void _startCodeCountdown() {
@@ -338,24 +655,9 @@ class Store extends ChangeNotifier {
     show(tip);
   }
 
-  Future<void> login() async {
-    if (!RegExp(r'^1\d{10}$').hasMatch(phone)) {
-      show('手机号格式不正确');
-      return;
-    }
-    if (password.length < 6) {
-      show('密码至少 6 位');
-      return;
-    }
-    await saveBase(baseUrl);
-    await _run(() async {
-      final data = await _api()
-          .post('/api/user/login', {'phone': phone, 'password': password});
-      await _afterAuth(data, '登录成功');
-    });
-  }
-
-  Future<void> register() async {
+  /// 验证码登录（未注册会自动建号；可带邀请码）
+  Future<void> loginByCode() async {
+    if (!_ensureAgreeLegal()) return;
     if (!RegExp(r'^1\d{10}$').hasMatch(phone)) {
       show('手机号格式不正确');
       return;
@@ -364,35 +666,62 @@ class Store extends ChangeNotifier {
       show('请输入验证码');
       return;
     }
-    if (password.length < 6) {
-      show('密码至少 6 位');
-      return;
-    }
-    if (password != password2) {
-      show('两次输入的密码不一致');
-      return;
-    }
     await saveBase(baseUrl);
     await _run(() async {
       final body = <String, dynamic>{
         'phone': phone,
         'code': code,
-        'password': password,
+        'source': kClientSource,
       };
       if (inviteInput.trim().isNotEmpty) {
         final parsed = parseInviteCode(inviteInput);
         body['inviteCode'] =
             (parsed ?? inviteInput.replaceAll('-', '').trim()).toUpperCase();
       }
-      final data = await _api().post('/api/user/register', body);
+      final data = await _api().post('/api/user/login-code', body);
       final hadInvite = body.containsKey('inviteCode');
-      await _afterAuth(data, hadInvite ? '注册成功，已赠送 1 日会员' : '注册成功');
+      await _afterAuth(
+          data, hadInvite ? '登录成功，已赠送 1 日会员' : '登录成功');
     });
   }
 
+  /// 密码登录：邮箱或手机号 + 密码
+  Future<void> loginByPassword() async {
+    if (!_ensureAgreeLegal()) return;
+    final account = phone.trim();
+    final isPhone = RegExp(r'^1\d{10}$').hasMatch(account);
+    final isEmail =
+        RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(account);
+    if (!isPhone && !isEmail) {
+      show('请输入手机号或邮箱');
+      return;
+    }
+    if (password.length < 6) {
+      show('密码至少 6 位');
+      return;
+    }
+    await saveBase(baseUrl);
+    await _run(() async {
+      final data = await _api().post('/api/user/login', {
+        'account': account,
+        'password': password,
+      });
+      await _afterAuth(data, '登录成功');
+    });
+  }
+
+  /// 兼容旧调用名
+  Future<void> login() =>
+      authTab == 'code' ? loginByCode() : loginByPassword();
+
   Future<void> resetPassword() async {
-    if (!RegExp(r'^1\d{10}$').hasMatch(phone)) {
-      show('手机号格式不正确');
+    if (!_ensureAgreeLegal()) return;
+    final account = phone.trim();
+    final isPhone = RegExp(r'^1\d{10}$').hasMatch(account);
+    final isEmail =
+        RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(account);
+    if (!isPhone && !isEmail) {
+      show('请输入手机号或邮箱');
       return;
     }
     if (code.length < 4) {
@@ -410,7 +739,8 @@ class Store extends ChangeNotifier {
     await saveBase(baseUrl);
     await _run(() async {
       final data = await _api().post('/api/user/reset-password', {
-        'phone': phone,
+        'account': account,
+        if (isPhone) 'phone': account,
         'code': code,
         'password': password,
       });
@@ -418,7 +748,7 @@ class Store extends ChangeNotifier {
     });
   }
 
-  Future<void> parseLink() async {
+  Future<void> parseLink({bool failToFeedback = false}) async {
     if (!loggedIn) {
       loginPrompt = true;
       notifyListeners();
@@ -429,20 +759,166 @@ class Store extends ChangeNotifier {
       show('请先粘贴视频链接');
       return;
     }
-    await _run(() async {
+    final toFeedback = failToFeedback || preferFastAfterParse;
+    final modeHint = preferFastAfterParse ? 'fast' : 'normal';
+    busy = true;
+    notifyListeners();
+    try {
       final data = await _api().post('/api/parse', {'text': text});
-      parsed = {...data, 'fromDownload': false, 'taskId': ''};
+      // pasteText：用户粘贴原文，供下载后「重新解析」使用（勿用 CDN 直链）
+      parsed = {
+        ...data,
+        'fromDownload': false,
+        'taskId': '',
+        'pasteText': text,
+        if ((data['sourceText'] ?? '').toString().trim().isEmpty)
+          'sourceText': text,
+      };
+      // 解析成功：清空输入，并标记该剪贴板内容已用过，回首页不再自动填同一条
+      lastConsumedClipboard = text;
+      link = '';
+      final wantFast = preferFastAfterParse;
+      preferFastAfterParse = false;
       go('preview');
-    });
+      if (wantFast) {
+        await startDownload('fast');
+      }
+    } catch (e) {
+      final msg = e.toString().replaceFirst('ApiException: ', '');
+      if (msg.contains('登录已过期')) {
+        await logout();
+        return;
+      }
+      if (_isVipUpsellError(msg)) {
+        preferFastAfterParse = false;
+        if (msg.contains('加速')) {
+          show('加速下载需开通会员');
+          go('vip');
+        } else if (msg.contains('次数已用完') || msg.contains('明日再试')) {
+          pendingDownloadMode = modeHint;
+          adGatePrompt = true;
+          notifyListeners();
+        } else {
+          show(msg);
+          go('vip');
+        }
+        return;
+      }
+      preferFastAfterParse = false;
+      if (toFeedback) {
+        openDownloadFailFeedback(
+          reason: '解析失败：$msg',
+          mode: modeHint,
+          video: {
+            'pasteText': text,
+            'sourceText': text,
+          },
+        );
+      } else {
+        show(msg);
+      }
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// 剪贴板有新内容且输入框为空时填入；与上次已用内容相同则跳过。
+  Future<bool> tryFillLinkFromClipboard() async {
+    final data = await Clipboard.getData('text/plain');
+    final text = (data?.text ?? '').trim();
+    if (text.isEmpty) return false;
+    if (link.trim().isNotEmpty) return false;
+    if (text == lastConsumedClipboard) return false;
+    link = text;
+    lastConsumedClipboard = text;
+    notifyListeners();
+    show('已粘贴');
+    return true;
   }
 
   Future<void> pasteClipboard() async {
+    await tryFillLinkFromClipboard();
+  }
+
+  /// 粘贴解析：剪贴板有内容则填入，再解析当前输入框。
+  Future<void> pasteAndParse() async {
+    if (!loggedIn) {
+      loginPrompt = true;
+      notifyListeners();
+      return;
+    }
     final data = await Clipboard.getData('text/plain');
-    final text = (data?.text ?? '').trim();
-    if (text.isEmpty) return;
-    if (link.trim().isNotEmpty) return;
-    link = text;
+    final clip = (data?.text ?? '').trim();
+    if (clip.isNotEmpty) {
+      link = clip;
+      notifyListeners();
+    }
+    await parseLink(failToFeedback: true);
+  }
+
+  /// 首页「加速下载」：未开通进会员页看权益与价格；已开通再走解析并加速下载。
+  Future<void> openFastDownloadEntry() async {
+    if (!loggedIn) {
+      loginPrompt = true;
+      notifyListeners();
+      return;
+    }
+    final u = user ?? {};
+    final isVip = u['vipActive'] == true || u['isVip'] == true;
+    if (!isVip) {
+      _preferTimeVipPlan();
+      go('vip');
+      return;
+    }
+    preferFastAfterParse = true;
+    await pasteAndParse();
+  }
+
+  /// 从加速入口进会员页时，默认选中时长会员套餐（月/季/年），避免落到次数卡。
+  void _preferTimeVipPlan() {
+    const prefer = ['month', 'quarter', 'year'];
+    for (final type in prefer) {
+      final hit = plans.any((p) => (p['type'] ?? '').toString() == type);
+      if (hit) {
+        selectedPlan = type;
+        return;
+      }
+    }
+  }
+
+  void clearLink() {
+    link = '';
     notifyListeners();
+    show('已清空');
+  }
+
+  /// 下载失败：带到意见反馈页并预填原因（会员/次数门槛仍走原流程，不进反馈）。
+  void openDownloadFailFeedback({
+    required String reason,
+    required String mode,
+    Map<String, dynamic>? video,
+  }) {
+    final v = video ?? parsed ?? <String, dynamic>{};
+    final modeLabel = mode == 'fast' ? '加速下载' : '普通下载';
+    final platform = (v['platform'] ?? '').toString().trim();
+    final title = (v['title'] ?? '').toString().trim();
+    final source = (v['pasteText'] ?? v['sourceText'] ?? link).toString().trim();
+    final types =
+        t('feedback.types', '功能新增,问题反馈,优化建议').split(RegExp(r'[,，]'));
+    final problem = types
+        .map((e) => e.trim())
+        .firstWhere((e) => e.contains('问题'), orElse: () => '问题反馈');
+    fbType = problem;
+    final lines = <String>[
+      '【$modeLabel失败】',
+      if (platform.isNotEmpty) '平台：$platform',
+      if (title.isNotEmpty) '标题：$title',
+      if (source.isNotEmpty) '链接：$source',
+      '原因：${reason.trim().isEmpty ? '未知错误' : reason.trim()}',
+    ];
+    fbContent = lines.join('\n');
+    go('feedback');
   }
 
   Future<void> startDownload(String mode) async {
@@ -465,16 +941,21 @@ class Store extends ChangeNotifier {
       return;
     }
     if (url.isEmpty) {
-      show('没有可下载的地址');
+      openDownloadFailFeedback(
+        reason: '没有可下载的地址',
+        mode: mode,
+        video: video,
+      );
       return;
     }
     if (downloading) {
       show('已有下载进行中');
       return;
     }
-    var recorded = false;
     var taskId = '';
-    await _run(() async {
+    busy = true;
+    notifyListeners();
+    try {
       final author = asMap(video['author'])['nickname']?.toString() ?? '';
       final task = await _api().post('/api/download/task', {
         'videoUrl': url,
@@ -483,12 +964,43 @@ class Store extends ChangeNotifier {
         'coverUrl': video['coverUrl'] ?? '',
         'author': author,
         'mode': mode,
+        'source': kClientSource,
       });
       taskId = (task['id'] ?? '').toString();
-      recorded = true;
       await loadUser();
-    });
-    if (!recorded) return;
+    } catch (e) {
+      final msg = e.toString().replaceFirst('ApiException: ', '');
+      if (msg.contains('登录已过期')) {
+        await logout();
+        return;
+      }
+      if (_isVipUpsellError(msg)) {
+        if (msg.contains('加速')) {
+          show('加速下载需开通会员');
+          go('vip');
+        } else if (msg.contains('次数已用完') || msg.contains('明日再试')) {
+          pendingDownloadMode = mode;
+          adGatePrompt = true;
+          notifyListeners();
+        } else {
+          show(msg);
+          go('vip');
+        }
+        return;
+      }
+      openDownloadFailFeedback(reason: msg, mode: mode, video: video);
+      return;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+
+    // 任务一创建就记住用户粘贴的分享链，不依赖下载是否成功
+    final existingId = (video['taskId'] ?? '').toString();
+    await _rememberSourceForTask(taskId, video);
+    if (existingId.isNotEmpty && existingId != taskId) {
+      await _rememberSourceForTask(existingId, video);
+    }
 
     final cover = (video['coverUrl'] ?? '').toString();
     final headers = _videoHeaders(video);
@@ -514,12 +1026,19 @@ class Store extends ChangeNotifier {
         },
       );
       if (taskId.isNotEmpty) localVideos[taskId] = path;
+      if (existingId.isNotEmpty && existingId != taskId) {
+        localVideos[existingId] = path;
+      }
       localVideos[url] = path;
+      await _saveLocalVideos();
       downloadProgress = 1;
-      show('已保存到相册');
       await loadDownloads();
     } catch (e) {
-      show(e.toString().replaceFirst('Exception: ', ''));
+      openDownloadFailFeedback(
+        reason: e.toString().replaceFirst('Exception: ', ''),
+        mode: mode,
+        video: video,
+      );
     } finally {
       downloading = false;
       notifyListeners();
@@ -534,7 +1053,9 @@ class Store extends ChangeNotifier {
     var failed = 0;
     var savedImages = 0;
     var savedLive = 0;
-    await _run(() async {
+    busy = true;
+    notifyListeners();
+    try {
       for (var i = 0; i < images.length; i++) {
         final imageUrl = _imageUrl(images[i]);
         if (imageUrl.isNotEmpty) {
@@ -562,27 +1083,35 @@ class Store extends ChangeNotifier {
         }
       }
       if (savedImages == 0 && savedLive == 0) {
-        show('保存失败：图片/实况素材未能写入相册，请检查网络或相册权限');
+        openDownloadFailFeedback(
+          reason: failed > 0
+              ? '图片/实况素材未能写入相册（$failed 项失败），请检查网络或相册权限'
+              : '图片/实况素材未能写入相册，请检查网络或相册权限',
+          mode: mode,
+          video: video,
+        );
         return;
       }
-      final parts = <String>['$savedImages 张图片'];
-      if (savedLive > 0) parts.add('$savedLive 个实况视频');
-      if (failed > 0) parts.add('$failed 项失败');
-      show('已保存 ${parts.join('、')}');
       try {
-        await _api().post('/api/download/task', {
+        final task = await _api().post('/api/download/task', {
           'videoUrl': firstUrl,
           'title': video['title'] ?? '',
           'platform': video['platform'] ?? '',
           'coverUrl': video['coverUrl'] ?? '',
           'author': author,
           'mode': mode,
+          'source': kClientSource,
         });
+        final albumTaskId = (task['id'] ?? '').toString();
+        await _rememberSourceForTask(albumTaskId, video);
         await loadDownloads();
       } catch (_) {
         // 登记失败不影响已保存的内容。
       }
-    });
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
   }
 
   String _imageUrl(dynamic value) {
@@ -663,6 +1192,8 @@ class Store extends ChangeNotifier {
   void openDownloadItem(Map<String, dynamic> item) {
     final author = (item['author'] ?? '').toString();
     final url = (item['videoUrl'] ?? '').toString();
+    final id = (item['id'] ?? '').toString();
+    final source = (localSourceUrls[id] ?? '').trim();
     parsed = {
       'title': item['title'] ?? '未命名视频',
       'platform': item['platform'] ?? '视频',
@@ -670,21 +1201,130 @@ class Store extends ChangeNotifier {
       'author': {'nickname': author.isEmpty ? '未知作者' : author},
       'videoUrl': url,
       'downloadUrl': url,
-      'sourceUrl': url,
-      'taskId': item['id'],
+      // 仅写入记住的分享原文；没有则留空，避免把 CDN 当成可再解析链接
+      'sourceUrl': source,
+      'pasteText': source,
+      'taskId': id,
       'fromDownload': true,
     };
     go('preview');
+  }
+
+  /// 下载详情是否已有可播放的本地文件。
+  bool hasLocalVideo([Map<String, dynamic>? video]) {
+    final v = video ?? parsed;
+    if (v == null) return false;
+    final id = (v['taskId'] ?? '').toString();
+    final remote = (v['downloadUrl'] ?? v['videoUrl'] ?? '').toString();
+    final path = id.isNotEmpty
+        ? (localVideos[id] ?? localVideos[remote] ?? '')
+        : (localVideos[remote] ?? '');
+    if (path.isEmpty || path.startsWith('http')) return false;
+    try {
+      return File(path).existsSync();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 优先：用户粘贴原文 > 解析结果分享链；排除 CDN 直链。
+  String _originShareText(Map<String, dynamic> video) {
+    final candidates = <String>[
+      link.trim(),
+      (video['pasteText'] ?? '').toString().trim(),
+      (video['sourceText'] ?? '').toString().trim(),
+      (video['sourceUrl'] ?? '').toString().trim(),
+    ];
+    for (final c in candidates) {
+      if (c.length >= 4 && !_looksLikeMediaCdn(c)) return c;
+    }
+    return '';
+  }
+
+  bool _looksLikeMediaCdn(String text) {
+    final t = text.trim().toLowerCase();
+    if (!t.startsWith('http')) return false;
+    // 整段就是媒体直链，或明显 CDN 域名
+    if (RegExp(r'\.(mp4|m3u8|flv|mov|webm)(\?|$)').hasMatch(t)) return true;
+    if (t.contains('bilivideo') ||
+        t.contains('byteimg') ||
+        t.contains('douyinvod') ||
+        t.contains('snssdk') ||
+        t.contains('xhscdn') ||
+        t.contains('kuaishou') && t.contains('video')) {
+      return true;
+    }
+    // 无其它文字的纯 URL，且 path 像点播直链
+    final onlyUrl = RegExp(r'^https?:\/\/\S+$').hasMatch(text.trim());
+    if (onlyUrl &&
+        (t.contains('/obj/') ||
+            t.contains('/play/') ||
+            t.contains('mime_type'))) {
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _rememberSourceForTask(
+      String taskId, Map<String, dynamic> video) async {
+    if (taskId.isEmpty) return;
+    final origin = _originShareText(video);
+    if (origin.isEmpty) return;
+    localSourceUrls[taskId] = origin;
+    await _saveLocalVideos();
+  }
+
+  /// 用原始分享链接重新解析（CDN 过期时常用）。
+  Future<void> reparseCurrent() async {
+    final video = parsed;
+    if (video == null) {
+      show('没有可解析的内容');
+      return;
+    }
+    final id = (video['taskId'] ?? '').toString();
+    final remembered = (localSourceUrls[id] ?? '').trim();
+    final src = remembered.isNotEmpty
+        ? remembered
+        : _originShareText(video);
+    if (src.length < 4 || _looksLikeMediaCdn(src)) {
+      show('未记住原分享链接，请回首页重新粘贴后再解析');
+      go('home');
+      return;
+    }
+    link = src;
+    notifyListeners();
+    await parseLink(failToFeedback: true);
+  }
+
+  /// 会员页标题：对外统一「极速喵VIP」，兼容后台仍下发「极速熊猫」的旧文案。
+  String planVipTitle() {
+    var title = t('plan.title', '极速喵VIP').trim();
+    if (title.isEmpty) title = '极速喵VIP';
+    title = title.replaceAll('极速熊猫', '极速喵');
+    title = title.replaceAll(RegExp(r'极速喵\s*VIP', caseSensitive: false), '极速喵VIP');
+    if (!title.contains('极速喵')) title = '极速喵VIP';
+    return title;
   }
 
   /// 解析当前可播放地址：优先本地缓存，其次远端直链。
   String resolvePlayUrl({String? overrideUrl}) {
     final video = parsed;
     if (video == null) return overrideUrl ?? '';
-    final remote = (overrideUrl ?? video['downloadUrl'] ?? video['videoUrl'] ?? '').toString();
+    final remote =
+        (overrideUrl ?? video['downloadUrl'] ?? video['videoUrl'] ?? '')
+            .toString();
     final id = (video['taskId'] ?? '').toString();
-    final local = id.isNotEmpty ? (localVideos[id] ?? '') : '';
-    return local.isNotEmpty ? local : (localVideos[remote] ?? remote);
+    final candidates = <String>[
+      if (id.isNotEmpty) localVideos[id] ?? '',
+      localVideos[remote] ?? '',
+    ];
+    for (final path in candidates) {
+      if (path.isEmpty || path.startsWith('http')) continue;
+      try {
+        if (File(path).existsSync()) return path;
+      } catch (_) {}
+    }
+    return remote;
   }
 
   Map<String, String> playHeaders() {
@@ -706,12 +1346,8 @@ class Store extends ChangeNotifier {
     }
     playingUrl = url;
     playingTitle = (video['title'] ?? '播放').toString();
-    // 下载详情由 PreviewPage 内嵌播放，不跳转
-    if (video['fromDownload'] == true) {
-      notifyListeners();
-      return;
-    }
-    go('player');
+    // 解析预览 / 下载详情均由 PreviewPage 内嵌播放，不跳转独立播放页
+    notifyListeners();
   }
 
   void playItem(Map<String, dynamic> item) {
@@ -753,11 +1389,8 @@ class Store extends ChangeNotifier {
               (pay['error'] ?? '支付下单失败，请检查后台网关/微信配置').toString());
         }
       } else if (channel == 'mock') {
-        final orderId = order['id'];
-        if (orderId == null) throw ApiException('下单失败');
-        await _api().post('/api/pay/mock-success', {'orderId': orderId});
-        await loadUser();
-        show('开通成功');
+        // 线上已关闭模拟支付；避免客户端误走免单通道
+        throw ApiException('支付通道未就绪，请稍后重试或联系客服');
       } else {
         throw ApiException((pay['error'] ?? '支付通道不可用').toString());
       }
@@ -767,6 +1400,21 @@ class Store extends ChangeNotifier {
   Future<void> onResume() async {
     // 回到前台：活跃心跳（5 分钟内节流）
     unawaited(reportHeartbeat());
+    if (awaitingAdReturn && loggedIn) {
+      awaitingAdReturn = false;
+      try {
+        final before = remainingQuota();
+        await loadUser();
+        final after = remainingQuota();
+        if (after > before || after > 0) {
+          show('已领取次数，开始下载');
+          await startDownload(pendingDownloadMode);
+          await _maybeShowNoAdGuide();
+        } else {
+          show('若已看完广告，请稍后再点下载；或到小程序任务中心领取');
+        }
+      } catch (_) {}
+    }
     final id = payWatchOrderId;
     if (id == null || !loggedIn) return;
     try {
@@ -778,6 +1426,68 @@ class Store extends ChangeNotifier {
         show('支付成功，会员已开通');
       }
     } catch (_) {}
+  }
+
+  void dismissAdGate() {
+    adGatePrompt = false;
+    notifyListeners();
+  }
+
+  void dismissNoAdGuide() {
+    noAdGuidePrompt = false;
+    notifyListeners();
+  }
+
+  /// 解析预览下载入口：加速未开通进会员；次数用完出广告门。
+  Future<void> requestDownload(String mode) async {
+    if (!loggedIn) {
+      loginPrompt = true;
+      notifyListeners();
+      return;
+    }
+    final u = user ?? {};
+    final isVip = u['vipActive'] == true || u['isVip'] == true;
+    if (mode == 'fast' && !isVip) {
+      _preferTimeVipPlan();
+      go('vip');
+      return;
+    }
+    if (!isVip && remainingQuota() <= 0) {
+      pendingDownloadMode = mode;
+      adGatePrompt = true;
+      notifyListeners();
+      return;
+    }
+    await startDownload(mode);
+  }
+
+  /// 广告门：去小程序看广告，回 App 后继续下载。
+  Future<void> watchAdThenDownload() async {
+    adGatePrompt = false;
+    awaitingAdReturn = true;
+    pendingDownloadMode =
+        pendingDownloadMode.isEmpty ? 'normal' : pendingDownloadMode;
+    notifyListeners();
+    await openMpWatchAd();
+  }
+
+  /// 广告门：直接开通免广告。
+  void openVipFromAdGate() {
+    adGatePrompt = false;
+    _preferTimeVipPlan();
+    notifyListeners();
+    go('vip');
+  }
+
+  Future<void> _maybeShowNoAdGuide() async {
+    final u = user ?? {};
+    if (u['vipActive'] == true || u['isVip'] == true) return;
+    final p = await prefs();
+    const key = 'no_ad_guide_shown';
+    if (p.getBool(key) == true) return;
+    await p.setBool(key, true);
+    noAdGuidePrompt = true;
+    notifyListeners();
   }
 
   void closePayQr() {
@@ -927,6 +1637,8 @@ class Store extends ChangeNotifier {
       case 'downloads':
         _run(loadDownloads, quiet: true);
       case 'me':
+      case 'settings':
+      case 'bind-email':
         _run(loadUser, quiet: true);
       case 'vip':
         _run(() async {
@@ -946,23 +1658,136 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> loadPublic() async {
-    final all = await _api().get('/api/config/all');
+    final results = await Future.wait([
+      _api().get('/api/config/all'),
+      _api().get('/api/plans'),
+    ]);
+    final all = results[0];
     final map = asMap(all['map']);
     texts = map.map((k, v) => MapEntry(k, v.toString()));
-    final list = asList(await _api().get('/api/plans'));
+    homeCarousel =
+        _parseHomeCarousel(texts['home.carousel.items'], channel: 'app');
+    final list = asList(results[1]);
+    // 只展示后台「App显示」开启的套餐；关掉则列表为空，不硬编码兜底
+    plans = list;
     if (list.isNotEmpty) {
-      plans = list;
       final types = list.map((p) => (p['type'] ?? '').toString()).toSet();
       if (!types.contains(selectedPlan)) {
-        selectedPlan = (list.first['type'] ?? 'pack30').toString();
+        selectedPlan = (list.first['type'] ?? '').toString();
       }
+    } else {
+      selectedPlan = '';
     }
     await _applyNotice(all);
     notifyListeners();
+    // 提词器 ASR 配置不挡首页
+    unawaited(_loadAsrConfig().then((_) {
+      if (hasListeners) notifyListeners();
+    }));
+  }
+
+  List<Map<String, dynamic>> _parseHomeCarousel(String? raw,
+      {String channel = 'app'}) {
+    if (raw == null || raw.trim().isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      final list = decoded is List
+          ? decoded
+          : (decoded is Map ? asList(decoded['items']) : <dynamic>[]);
+      final items = <Map<String, dynamic>>[];
+      for (var i = 0; i < list.length; i++) {
+        final m = asMap(list[i]);
+        if (m.isEmpty) continue;
+        final enabled = m['enabled'];
+        if (enabled == false || enabled == 0 || enabled == 'false') continue;
+        if (!_carouselVisibleOn(m, channel)) continue;
+        var linkType = (m['linkType'] ?? '').toString().trim();
+        final link = (m['link'] ?? m['url'] ?? '').toString().trim();
+        if (linkType.isEmpty) {
+          if (link.isEmpty) {
+            linkType = 'none';
+          } else if (link.startsWith('http://') || link.startsWith('https://')) {
+            linkType = 'url';
+          } else {
+            linkType = 'route';
+          }
+        }
+        items.add({
+          'id': (m['id'] ?? 'c$i').toString(),
+          'sort': int.tryParse('${m['sort'] ?? ((i + 1) * 10)}') ?? (i + 1) * 10,
+          'imageUrl': (m['imageUrl'] ?? m['image'] ?? '').toString().trim(),
+          'linkType': linkType,
+          'link': link,
+          'tag': (m['tag'] ?? '').toString().trim(),
+          'title': (m['title'] ?? '').toString().trim(),
+          'sub': (m['sub'] ?? m['subtitle'] ?? '').toString().trim(),
+          'detail': (m['detail'] ?? m['content'] ?? '').toString().trim(),
+        });
+      }
+      items.sort((a, b) => (a['sort'] as int).compareTo(b['sort'] as int));
+      return items;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  bool _carouselVisibleOn(Map<String, dynamic> m, String channel) {
+    final channels = m['channels'];
+    if (channels is List) {
+      return channels.map((e) => e.toString()).contains(channel);
+    }
+    if (channel == 'app') {
+      final v = m['showApp'];
+      if (v == null) return true;
+      return v != false && v != 0 && v != 'false';
+    }
+    if (channel == 'mp') {
+      final v = m['showMp'];
+      if (v == null) return false;
+      return v == true || v == 1 || v == 'true';
+    }
+    return false;
+  }
+
+  /// 详情弹窗内按钮：应用内页 / 外链（应用内打开）/ 小程序。
+  Future<void> openCarouselLink(Map<String, dynamic> item) async {
+    final linkType = (item['linkType'] ?? 'none').toString();
+    final link = (item['link'] ?? '').toString().trim();
+    if (linkType == 'none') return;
+    if (linkType == 'mp') {
+      await openMpPath(link.isEmpty ? 'pages/index/index' : link);
+      return;
+    }
+    if (link.isEmpty) return;
+    if (linkType == 'url' ||
+        link.startsWith('http://') ||
+        link.startsWith('https://')) {
+      final title = (item['title'] ?? '').toString().trim();
+      await openInAppWeb(link, title: title.isEmpty ? null : title);
+      return;
+    }
+    go(link);
+  }
+
+  Future<void> _loadAsrConfig() async {
+    try {
+      final raw = await _api().get('/api/asr/config');
+      final data = asMap(raw);
+      asrProvider = (data['provider'] ?? 'device').toString();
+      asrLabel = (data['label'] ?? '端上引擎').toString();
+      asrHint = (data['hint'] ?? '').toString();
+    } catch (_) {
+      asrProvider = 'device';
+      asrLabel = '端上引擎';
+      asrHint = '';
+    }
   }
 
   Future<void> _applyNotice(Map<String, dynamic> all) async {
-    final fromApi = asMap(all['notice']);
+    // 优先 notices.app；兼容旧字段 notice
+    final notices = asMap(all['notices']);
+    final fromApp = asMap(notices['app']);
+    final fromApi = fromApp.isNotEmpty ? fromApp : asMap(all['notice']);
     final n = fromApi.isNotEmpty
         ? AppNotice.fromJson(fromApi)
         : AppNotice.fromTexts(texts);
@@ -1067,6 +1892,7 @@ class Store extends ChangeNotifier {
     final freed = await cacheBytes();
     await clearAppCache();
     localVideos.clear();
+    await _saveLocalVideos();
     show(freed > 0 ? '已清理 ${formatCacheSize(freed)}' : '没有可清理的缓存');
   }
 
@@ -1089,6 +1915,8 @@ class Store extends ChangeNotifier {
     downloads = downloads.where((e) => '${e['id']}' != id).toList();
     localVideos.remove(id);
     if (remote.isNotEmpty) localVideos.remove(remote);
+    localSourceUrls.remove(id);
+    await _saveLocalVideos();
     await removeCover('dl_$id');
     show('已删除本地记录，相册与云端不受影响');
     notifyListeners();
@@ -1109,6 +1937,49 @@ class Store extends ChangeNotifier {
     await p.setStringList(key, hiddenDownloadIds.toList());
   }
 
+  String _localVideosPrefsKey() {
+    final uid = '${user?['id'] ?? ''}';
+    return uid.isEmpty ? 'local_videos' : 'local_videos_$uid';
+  }
+
+  Future<void> _loadLocalVideos() async {
+    final p = await prefs();
+    final raw = p.getString(_localVideosPrefsKey()) ?? '';
+    if (raw.isEmpty) return;
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map) return;
+      localVideos.clear();
+      localSourceUrls.clear();
+      final videos = data['videos'];
+      if (videos is Map) {
+        videos.forEach((k, v) {
+          final path = '$v';
+          if (path.isNotEmpty && !path.startsWith('http')) {
+            try {
+              if (File(path).existsSync()) localVideos['$k'] = path;
+            } catch (_) {}
+          }
+        });
+      }
+      final sources = data['sources'];
+      if (sources is Map) {
+        sources.forEach((k, v) {
+          final s = '$v'.trim();
+          if (s.isNotEmpty) localSourceUrls['$k'] = s;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveLocalVideos() async {
+    final p = await prefs();
+    await p.setString(
+      _localVideosPrefsKey(),
+      jsonEncode({'videos': localVideos, 'sources': localSourceUrls}),
+    );
+  }
+
   Api _api() => Api(baseUrl, token);
 
   Future<void> _run(Future<void> Function() block, {bool quiet = false}) async {
@@ -1120,13 +1991,39 @@ class Store extends ChangeNotifier {
       await block();
       if (quiet) notifyListeners();
     } catch (e) {
-      if (e.toString().contains('登录已过期')) await logout();
-      show(e.toString().replaceFirst('ApiException: ', ''));
+      final msg = e.toString().replaceFirst('ApiException: ', '');
+      if (msg.contains('登录已过期')) {
+        await logout();
+        return;
+      }
+      // 加速需会员 → 开通页；次数用完 → 广告门（看广告 / 开通免广告）
+      if (_isVipUpsellError(msg)) {
+        if (msg.contains('加速')) {
+          show('加速下载需开通会员');
+          go('vip');
+        } else if (msg.contains('次数已用完') || msg.contains('明日再试')) {
+          pendingDownloadMode = 'normal';
+          adGatePrompt = true;
+          notifyListeners();
+        } else {
+          show(msg);
+          go('vip');
+        }
+      } else {
+        show(msg);
+      }
     } finally {
       if (!quiet) {
         busy = false;
         notifyListeners();
       }
     }
+  }
+
+  bool _isVipUpsellError(String msg) {
+    return msg.contains('次数已用完') ||
+        msg.contains('明日再试') ||
+        msg.contains('加速下载需要开通会员') ||
+        msg.contains('购买次数卡');
   }
 }

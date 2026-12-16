@@ -32,4 +32,15 @@ class TeleprompterScroller {
     if (offset >= maxOffset) running = false;
     return offset;
   }
+
+  /// 按台本进度 0~1 跳转（智能跟读）。
+  double seekToRatio(double ratio) {
+    if (maxOffset <= 0) {
+      offset = 0;
+      return offset;
+    }
+    offset = (maxOffset * ratio.clamp(0.0, 1.0)).clamp(0.0, maxOffset);
+    if (offset >= maxOffset) running = false;
+    return offset;
+  }
 }

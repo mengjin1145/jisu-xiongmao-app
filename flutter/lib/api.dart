@@ -106,10 +106,25 @@ String maskPhone(String phone) {
   return '${phone.substring(0, 3)}****${phone.substring(phone.length - 4)}';
 }
 
+String maskEmail(String email) {
+  final raw = email.trim();
+  final at = raw.indexOf('@');
+  if (at <= 0) return raw;
+  final name = raw.substring(0, at);
+  final domain = raw.substring(at);
+  if (name.length <= 1) return '*$domain';
+  if (name.length == 2) return '${name[0]}*$domain';
+  return '${name[0]}***${name[name.length - 1]}$domain';
+}
+
 String money(num value) => '¥${value.toStringAsFixed(2)}';
 
 String planName(String type) {
   switch (type) {
+    case 'pack30':
+      return '30次卡';
+    case 'pack100':
+      return '100次卡';
     case 'month':
       return '月卡';
     case 'half':

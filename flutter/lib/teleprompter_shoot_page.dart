@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'store.dart';
+import 'teleprompter_align.dart';
+import 'teleprompter_listen.dart';
 import 'teleprompter_scroll.dart';
 
 const _ink2 = Color(0xFF5B6470);
@@ -44,10 +46,17 @@ class _TeleprompterShootPageState extends State<TeleprompterShootPage>
   Timer? _recordTimer;
   Timer? _countdownTimer;
 
+  late final bool _smart;
+  late final ScriptAligner _aligner;
+  TeleprompterListener? _listener;
+  String _heardHint = '';
+
   @override
   void initState() {
     super.initState();
     _fontSize = store.teleprompterFontSize;
+    _smart = store.teleprompterSmart;
+    _aligner = ScriptAligner(store.teleprompterScript);
     _scroller = TeleprompterScroller(pixelsPerSecond: store.teleprompterSpeed);
     _scroll = ScrollController();
     _initCamera();
@@ -57,6 +66,7 @@ class _TeleprompterShootPageState extends State<TeleprompterShootPage>
   void dispose() {
     _countdownTimer?.cancel();
     _recordTimer?.cancel();
+    unawaited(_listener?.cancel() ?? Future.value());
     _ticker?.dispose();
     _scroll.dispose();
     _camera?.dispose();
@@ -81,8 +91,43 @@ class _TeleprompterShootPageState extends State<TeleprompterShootPage>
       _cameraIndex = front >= 0 ? front : 0;
       await _openCamera(_cameraIndex);
       _startTicker();
+      if (_smart) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _syncMaxOffset();
+          unawaited(_startSmartListen());
+        });
+      }
     } catch (e) {
       setState(() => _error = '相机启动失败：$e');
+    }
+  }
+
+  Future<void> _startSmartListen() async {
+    _listener ??= TeleprompterListener();
+    _listener!.onText = _onHeard;
+    _listener!.onError = (m) {
+      if (mounted) setState(() => _heardHint = m);
+    };
+    final ok = await _listener!.start();
+    if (!mounted) return;
+    setState(() => _heardHint = ok ? '聆听中…' : '语音识别未启动');
+  }
+
+  void _onHeard(String text) {
+    if (!_smart) return;
+    final ratio = _aligner.feed(text);
+    if (ratio == null) return;
+    _syncMaxOffset();
+    _scroller.seekToRatio(ratio);
+    if (_scroll.hasClients) {
+      _scroll.jumpTo(_scroller.offset.clamp(
+        _scroll.position.minScrollExtent,
+        _scroll.position.maxScrollExtent,
+      ));
+    }
+    if (mounted) {
+      setState(() => _heardHint =
+          text.length > 18 ? '…${text.substring(text.length - 18)}' : text);
     }
   }
 
@@ -129,6 +174,7 @@ class _TeleprompterShootPageState extends State<TeleprompterShootPage>
     _ticker?.dispose();
     _lastTick = Duration.zero;
     _ticker = createTicker((elapsed) {
+      if (_smart) return;
       final dt = _lastTick == Duration.zero
           ? 0.0
           : (elapsed - _lastTick).inMicroseconds / 1e6;
@@ -154,6 +200,15 @@ class _TeleprompterShootPageState extends State<TeleprompterShootPage>
 
   void _toggleScroll() {
     _syncMaxOffset();
+    if (_smart) {
+      if (_listener?.isListening == true) {
+        unawaited(_listener?.stop());
+        setState(() => _heardHint = '已暂停听写');
+      } else {
+        unawaited(_startSmartListen());
+      }
+      return;
+    }
     setState(() {
       if (_scroller.running) {
         _scroller.pause();
@@ -165,6 +220,7 @@ class _TeleprompterShootPageState extends State<TeleprompterShootPage>
   }
 
   void _nudgeSpeed(double delta) {
+    if (_smart) return;
     final v = (store.teleprompterSpeed + delta).clamp(16.0, 120.0);
     store.teleprompterSpeed = v;
     _scroller.pixelsPerSecond = v;
@@ -211,7 +267,10 @@ class _TeleprompterShootPageState extends State<TeleprompterShootPage>
     try {
       await cam.startVideoRecording();
       _syncMaxOffset();
-      if (!_scroller.running) {
+      if (_smart) {
+        // 录像占麦时听写可能中断，尽量续听
+        unawaited(_startSmartListen());
+      } else if (!_scroller.running) {
         _scroller.pixelsPerSecond = store.teleprompterSpeed;
         _scroller.start();
       }
@@ -420,14 +479,32 @@ class _TeleprompterShootPageState extends State<TeleprompterShootPage>
           padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
           child: Row(
             children: [
-              _roundIcon(Icons.close, store.back),
+              _roundIcon(Icons.close, () {
+                unawaited(_listener?.cancel() ?? Future.value());
+                store.back();
+              }),
+              if (_smart)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Text(_smart ? '智能' : '',
+                      style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700)),
+                ),
               const Spacer(),
               _chip('字-', () => _nudgeFont(-2)),
               _chip('字+', () => _nudgeFont(2)),
-              _chip('慢', () => _nudgeSpeed(-8)),
-              _chip('快', () => _nudgeSpeed(8)),
+              if (!_smart) ...[
+                _chip('慢', () => _nudgeSpeed(-8)),
+                _chip('快', () => _nudgeSpeed(8)),
+              ],
               _roundIcon(
-                _scroller.running ? Icons.pause : Icons.play_arrow,
+                _smart
+                    ? (_listener?.isListening == true
+                        ? Icons.mic
+                        : Icons.mic_off)
+                    : (_scroller.running ? Icons.pause : Icons.play_arrow),
                 _toggleScroll,
               ),
               _roundIcon(Icons.cameraswitch, _switchCamera),
@@ -450,6 +527,17 @@ class _TeleprompterShootPageState extends State<TeleprompterShootPage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (_smart && _heardHint.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    _heardHint,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: Colors.white.withOpacity(0.75), fontSize: 12),
+                  ),
+                ),
               if (_recording)
                 Text(_fmt(_recordElapsed),
                     style: const TextStyle(
@@ -481,7 +569,9 @@ class _TeleprompterShootPageState extends State<TeleprompterShootPage>
               ),
               const SizedBox(height: 8),
               Text(
-                _recording ? '点击停止并保存' : '点击录制（自动开滚）',
+                _recording
+                    ? '点击停止并保存'
+                    : (_smart ? '点击录制（智能跟读中）' : '点击录制（自动开滚）'),
                 style: TextStyle(
                     color: Colors.white.withOpacity(0.8), fontSize: 12),
               ),

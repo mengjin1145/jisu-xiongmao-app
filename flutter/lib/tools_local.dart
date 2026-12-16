@@ -52,15 +52,16 @@ Future<void> _saveToGallery(String path) async {
           result['isSuccess'] == 1 ||
           result['filePath'] != null);
   if (!ok) {
-    throw MediaSaveException('保存到相册失败，请在系统设置中允许「极速熊猫」访问照片');
+    throw MediaSaveException('保存到相册失败，请在系统设置中允许「极速喵」访问照片');
   }
 }
 
-Future<LocalToolResult> _saveBytes(Uint8List bytes, String filename) async {
+Future<LocalToolResult> _saveBytes(Uint8List bytes, String filename,
+    {bool saveGallery = true, String message = '已保存到相册'}) async {
   final path = await _tempPath(filename);
   await File(path).writeAsBytes(bytes, flush: true);
-  await _saveToGallery(path);
-  return LocalToolResult(path);
+  if (saveGallery) await _saveToGallery(path);
+  return LocalToolResult(path, message: message);
 }
 
 /// 下载单张图片并写入相册。失败时抛 [MediaSaveException]，不再静默返回 null。
@@ -128,9 +129,10 @@ Future<String?> downloadMediaToGallery(String url,
   }
 }
 
-Future<LocalToolResult> compressImage(String path, {int quality = 70}) async {
-  final out =
-      await _tempPath('compress_${DateTime.now().millisecondsSinceEpoch}.jpg');
+Future<LocalToolResult> compressImage(String path,
+    {int quality = 70, bool saveGallery = true}) async {
+  final out = await _tempPath(
+      'compress_${DateTime.now().millisecondsSinceEpoch}.jpg');
   final result = await FlutterImageCompress.compressAndGetFile(
     path,
     out,
@@ -138,11 +140,13 @@ Future<LocalToolResult> compressImage(String path, {int quality = 70}) async {
     format: CompressFormat.jpeg,
   );
   if (result == null) throw Exception('压缩失败');
-  await _saveToGallery(result.path);
-  return LocalToolResult(result.path, message: '压缩完成，已保存到相册');
+  if (saveGallery) await _saveToGallery(result.path);
+  return LocalToolResult(result.path,
+      message: saveGallery ? '压缩完成，已保存到相册' : '预览已更新');
 }
 
-Future<LocalToolResult> convertImage(String path, String format) async {
+Future<LocalToolResult> convertImage(String path, String format,
+    {bool saveGallery = true}) async {
   final image = await _decode(path);
   late Uint8List bytes;
   late String ext;
@@ -158,11 +162,13 @@ Future<LocalToolResult> convertImage(String path, String format) async {
       ext = 'jpg';
   }
   return _saveBytes(
-      bytes, 'convert_${DateTime.now().millisecondsSinceEpoch}.$ext');
+      bytes, 'convert_${DateTime.now().millisecondsSinceEpoch}.$ext',
+      saveGallery: saveGallery,
+      message: saveGallery ? '已保存到相册' : '预览已更新');
 }
 
 Future<LocalToolResult> resizeImage(String path,
-    {int? width, int? height}) async {
+    {int? width, int? height, bool saveGallery = true}) async {
   final image = await _decode(path);
   final w = width ?? image.width;
   final h = height ?? ((image.height * w) / image.width).round();
@@ -170,18 +176,24 @@ Future<LocalToolResult> resizeImage(String path,
       width: w, height: h, interpolation: img.Interpolation.linear);
   final bytes = Uint8List.fromList(img.encodeJpg(resized, quality: 92));
   return _saveBytes(
-      bytes, 'resize_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      bytes, 'resize_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      saveGallery: saveGallery,
+      message: saveGallery ? '已保存到相册' : '预览已更新');
 }
 
-Future<LocalToolResult> rotateImage(String path, int degrees) async {
+Future<LocalToolResult> rotateImage(String path, int degrees,
+    {bool saveGallery = true}) async {
   final image = await _decode(path);
   final rotated = img.copyRotate(image, angle: degrees);
   final bytes = Uint8List.fromList(img.encodeJpg(rotated, quality: 92));
   return _saveBytes(
-      bytes, 'rotate_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      bytes, 'rotate_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      saveGallery: saveGallery,
+      message: saveGallery ? '已保存到相册' : '预览已更新');
 }
 
-Future<LocalToolResult> cropCenter(String path, {double ratio = 1}) async {
+Future<LocalToolResult> cropCenter(String path,
+    {double ratio = 1, bool saveGallery = true}) async {
   final image = await _decode(path);
   var cropW = image.width;
   var cropH = (cropW / ratio).round();
@@ -193,12 +205,15 @@ Future<LocalToolResult> cropCenter(String path, {double ratio = 1}) async {
   final y = ((image.height - cropH) / 2).round();
   final cropped = img.copyCrop(image, x: x, y: y, width: cropW, height: cropH);
   final bytes = Uint8List.fromList(img.encodeJpg(cropped, quality: 92));
-  return _saveBytes(bytes, 'crop_${DateTime.now().millisecondsSinceEpoch}.jpg');
+  return _saveBytes(bytes, 'crop_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      saveGallery: saveGallery,
+      message: saveGallery ? '已保存到相册' : '预览已更新');
 }
 
-Future<LocalToolResult> watermarkImage(String path, String text) async {
+Future<LocalToolResult> watermarkImage(String path, String text,
+    {bool saveGallery = true}) async {
   final image = await _decode(path);
-  final mark = text.trim().isEmpty ? '极速熊猫' : text.trim();
+  final mark = text.trim().isEmpty ? '极速喵' : text.trim();
   final font = img.arial24;
   final tw = mark.length * 14;
   final x = (image.width - tw - 24).clamp(8, image.width - 8);
@@ -208,17 +223,25 @@ Future<LocalToolResult> watermarkImage(String path, String text) async {
   img.drawString(image, mark,
       font: font, x: x + 1, y: y + 1, color: img.ColorRgba8(0, 0, 0, 120));
   final bytes = Uint8List.fromList(img.encodeJpg(image, quality: 92));
-  return _saveBytes(bytes, 'wm_${DateTime.now().millisecondsSinceEpoch}.jpg');
+  return _saveBytes(bytes, 'wm_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      saveGallery: saveGallery,
+      message: saveGallery ? '已保存到相册' : '预览已更新');
 }
 
-Future<LocalToolResult> stripExif(String path) async {
+Future<LocalToolResult> stripExif(String path,
+    {bool saveGallery = true}) async {
   final image = await _decode(path);
   final bytes = Uint8List.fromList(img.encodeJpg(image, quality: 92));
-  return _saveBytes(bytes, 'exif_${DateTime.now().millisecondsSinceEpoch}.jpg');
+  return _saveBytes(bytes, 'exif_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      saveGallery: saveGallery,
+      message: saveGallery ? '已保存到相册' : '预览已更新');
 }
 
 Future<LocalToolResult> idPhoto(String path,
-    {required int width, required int height, int bg = 0xFFFFFFFF}) async {
+    {required int width,
+    required int height,
+    int bg = 0xFFFFFFFF,
+    bool saveGallery = true}) async {
   final image = await _decode(path);
   final resized = img.copyResize(image,
       width: width, height: height, interpolation: img.Interpolation.linear);
@@ -228,11 +251,13 @@ Future<LocalToolResult> idPhoto(String path,
           img.ColorRgba8((bg >> 16) & 0xFF, (bg >> 8) & 0xFF, bg & 0xFF, 255));
   img.compositeImage(canvas, resized);
   final bytes = Uint8List.fromList(img.encodeJpg(canvas, quality: 95));
-  return _saveBytes(bytes, 'id_${DateTime.now().millisecondsSinceEpoch}.jpg');
+  return _saveBytes(bytes, 'id_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      saveGallery: saveGallery,
+      message: saveGallery ? '已保存到相册' : '预览已更新');
 }
 
 Future<LocalToolResult> stitchImages(List<String> paths,
-    {bool vertical = true}) async {
+    {bool vertical = true, bool saveGallery = true}) async {
   if (paths.isEmpty) throw Exception('请先选择图片');
   final images = <img.Image>[];
   for (final p in paths) {
@@ -253,7 +278,9 @@ Future<LocalToolResult> stitchImages(List<String> paths,
     }
     final bytes = Uint8List.fromList(img.encodeJpg(canvas, quality: 90));
     return _saveBytes(
-        bytes, 'stitch_${DateTime.now().millisecondsSinceEpoch}.jpg');
+        bytes, 'stitch_${DateTime.now().millisecondsSinceEpoch}.jpg',
+        saveGallery: saveGallery,
+        message: saveGallery ? '已保存到相册' : '预览已更新');
   }
   final height = images.map((e) => e.height).reduce((a, b) => a > b ? a : b);
   final width = images.fold<int>(
@@ -269,5 +296,7 @@ Future<LocalToolResult> stitchImages(List<String> paths,
   }
   final bytes = Uint8List.fromList(img.encodeJpg(canvas, quality: 90));
   return _saveBytes(
-      bytes, 'stitch_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      bytes, 'stitch_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      saveGallery: saveGallery,
+      message: saveGallery ? '已保存到相册' : '预览已更新');
 }

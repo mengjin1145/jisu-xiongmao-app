@@ -1,0 +1,1885 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>极速熊猫 · 完整 App 设计稿</title>
+<style>
+  :root{
+    --ink:#1f2328; --ink-2:#5b6470; --line:#eef0f3;
+    --paper:#ffffff; --bg:#f5f6f8;
+    --primary:#2b2b2b; --accent:#3fae5a; --accent-soft:#e7f6eb; --warn:#f2994a; --warn-soft:#fff4e8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  body{
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background:#d8dbe0;color:var(--ink);
+    display:flex;justify-content:center;align-items:flex-start;
+    min-height:100vh;padding:24px 16px;gap:18px;flex-wrap:wrap;
+  }
+  .live-panel{
+    width:300px;background:#fff;border:1px solid #e3e6eb;border-radius:16px;
+    padding:14px 14px 16px;box-shadow:0 10px 28px rgba(0,0,0,.08);
+    position:sticky;top:24px;align-self:flex-start;
+  }
+  .live-panel h1{font-size:14px;font-weight:800;margin:0 0 4px;}
+  .live-panel .lp-sub{font-size:11px;color:var(--ink-2);line-height:1.45;margin:0 0 12px;}
+  .live-panel .lp-status{
+    font-size:11px;line-height:1.4;padding:8px 10px;border-radius:10px;
+    background:#f5f6f8;color:var(--ink-2);margin-bottom:12px;word-break:break-all;
+  }
+  .live-panel .lp-status.ok{background:var(--accent-soft);color:#2a7a40;}
+  .live-panel .lp-status.err{background:#fff1ef;color:#c2412f;}
+  .live-panel label{display:block;font-size:11px;font-weight:700;color:var(--ink-2);margin:0 0 4px;}
+  .live-panel input{
+    width:100%;height:36px;border:1px solid var(--line);border-radius:10px;
+    padding:0 10px;font-size:13px;margin-bottom:10px;outline:none;background:#fff;
+  }
+  .live-panel input:focus{border-color:rgba(63,174,90,.55);box-shadow:0 0 0 3px rgba(63,174,90,.12);}
+  .live-panel .lp-row{display:flex;gap:8px;}
+  .live-panel .lp-row button,.live-panel .lp-btn{
+    flex:1;height:36px;border:none;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;
+  }
+  .live-panel .lp-btn.primary{background:linear-gradient(180deg,#4bbf68,#3fae5a);color:#fff;}
+  .live-panel .lp-btn.ghost{background:#f2f3f5;color:var(--ink);}
+  .live-panel .lp-hint{font-size:10px;color:var(--ink-2);line-height:1.45;margin-top:10px;}
+  .home-carousel .slide.has-img{background-size:cover;background-position:center;}
+  .home-carousel .slide.has-img::before{background:linear-gradient(180deg,rgba(0,0,0,.15),rgba(0,0,0,.72));opacity:1;}
+  .recent-list .card .thumb{
+    width:48px;height:36px;border-radius:8px;object-fit:cover;flex:0 0 auto;background:#f2f3f5;
+  }
+  .phone{
+    width:390px;min-height:844px;background:var(--bg);border-radius:44px;
+    box-shadow:0 24px 60px rgba(0,0,0,.18);overflow:hidden;
+    display:flex;flex-direction:column;position:relative;
+  }
+  .statusbar{height:50px;display:flex;align-items:center;justify-content:space-between;
+    padding:0 26px;font-size:13px;font-weight:600;}
+  .dots{display:flex;gap:5px;}
+  .dots i{width:15px;height:9px;border-radius:3px;background:var(--ink);display:block;}
+  .dots i:nth-child(2){opacity:.7}.dots i:nth-child(3){opacity:.4}
+  .screen{flex:1;overflow-y:auto;padding:0 20px 24px;scrollbar-width:none;}
+  .screen::-webkit-scrollbar{display:none;}
+
+  /* header / logo */
+  .appbar{display:flex;align-items:center;justify-content:space-between;padding:4px 0 16px;}
+  .back{width:40px;height:40px;border-radius:12px;background:#fff;border:1px solid var(--line);
+    display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;}
+  .brand{display:flex;align-items:center;gap:10px;}
+  /* 标题居中布局：左右各 40px，中间标题绝对居中 */
+  .appbar-center{display:flex;align-items:center;justify-content:space-between;padding:4px 0 16px;
+    position:relative;}
+  .appbar-center .side{width:40px;height:40px;display:flex;align-items:center;justify-content:center;
+    flex:0 0 auto;}
+  .appbar-center .title{position:absolute;left:50%;transform:translateX(-50%);font-size:17px;
+    font-weight:800;white-space:nowrap;}
+  .logo{width:42px;height:42px;border-radius:13px;background:var(--primary);
+    display:flex;align-items:center;justify-content:center;position:relative;}
+  .logo .ear{position:absolute;top:3px;width:11px;height:11px;border-radius:50%;background:var(--primary);}
+  .logo .ear.l{left:4px}.logo .ear.r{right:4px}
+  .logo .face{width:26px;height:22px;background:#fff;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;gap:5px;margin-top:8px;}
+  .logo .face i{width:4.5px;height:6px;border-radius:50%;background:var(--primary);display:block;}
+  .brand .name{font-size:20px;font-weight:800;}
+  .brand .name span{color:var(--accent);}
+  .icon-btn{width:40px;height:40px;border-radius:12px;background:#fff;border:1px solid var(--line);
+    display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;}
+  .page-title{font-size:22px;font-weight:800;padding:4px 0 14px;}
+
+  /* 输入区：上方输入，下方双按钮 */
+  .drop-zone{background:linear-gradient(165deg,#323232 0%,#1c1c1c 55%,#171717 100%);
+    border-radius:20px;padding:12px;color:#fff;position:relative;overflow:hidden;
+    box-shadow:0 10px 28px rgba(20,20,20,.22),inset 0 1px 0 rgba(255,255,255,.08);
+    border:1px solid rgba(255,255,255,.06);box-sizing:border-box;}
+  .drop-zone::before{content:"";position:absolute;left:-40px;bottom:-50px;width:140px;height:140px;
+    background:radial-gradient(circle,rgba(63,174,90,.16),transparent 68%);pointer-events:none;}
+  .drop-zone::after{content:"";position:absolute;right:-28px;top:-36px;width:120px;height:120px;
+    background:radial-gradient(circle,rgba(63,174,90,.26),transparent 70%);pointer-events:none;}
+  .dz-input-row{position:relative;z-index:1;display:flex;align-items:flex-start;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);
+    border-radius:12px;padding:12px 14px;min-height:64px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.04);}
+  .dz-input-row:focus-within{border-color:rgba(63,174,90,.45);background:rgba(255,255,255,.08);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 0 0 3px rgba(63,174,90,.12);}
+  .dz-input-row input{flex:1 1 auto;width:100%;min-width:0;background:transparent;border:none;outline:none;
+    color:#fff;font-size:14px;line-height:1.45;height:40px;}
+  .dz-input-row input::placeholder{color:rgba(255,255,255,.38);}
+  .dz-actions{position:relative;z-index:1;display:flex;gap:8px;margin-top:10px;justify-content:flex-end;
+    align-items:center;}
+  .paste-btn,.clear-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;
+    height:30px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:700;
+    cursor:pointer;white-space:nowrap;transition:transform .12s ease,opacity .12s ease;}
+  .paste-btn .ico-svg,.clear-btn .ico-svg{width:13px;height:13px;}
+  .paste-btn{background:linear-gradient(180deg,#4bbf68,#3fae5a);color:#fff;border:none;
+    box-shadow:0 4px 12px rgba(63,174,90,.35);}
+  .clear-btn{background:transparent;color:rgba(255,255,255,.72);
+    border:1px solid rgba(255,255,255,.18);}
+  .paste-btn:active,.clear-btn:active{transform:scale(.97);}
+  .dz-hint{font-size:12px;color:rgba(255,255,255,.55);margin-top:12px;}
+  .dz-platforms{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;}
+  .platform{font-size:11px;color:rgba(255,255,255,.8);background:rgba(255,255,255,.1);
+    padding:4px 10px;border-radius:20px;display:flex;align-items:center;gap:4px;}
+
+  /* 剩余次数：解析框顶栏 + 低次数弹窗 */
+  .quota-demo{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px;justify-content:flex-end;}
+  .quota-demo button{border:1px solid var(--line);background:#fff;color:var(--ink-2);
+    border-radius:999px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;}
+  .quota-demo button.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);}
+  .dz-quota{position:relative;z-index:1;display:inline-flex;align-items:center;
+    gap:8px;margin:0 0 10px;padding:0 12px;height:20px;border-radius:10px;
+    max-width:fit-content;width:auto;
+    background:linear-gradient(135deg,rgba(255,255,255,.09),rgba(255,255,255,.04));
+    border:1px solid rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);}
+  .dz-quota .qm-meta{display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0;}
+  .dz-quota .qm-label{font-size:11px;font-weight:600;letter-spacing:.02em;
+    color:rgba(255,255,255,.48);white-space:nowrap;}
+  .dz-quota .qm-dots{display:flex;gap:4px;align-items:center;}
+  .dz-quota .qm-dots i{width:6px;height:6px;border-radius:50%;display:block;
+    background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
+    transition:background .2s ease,box-shadow .2s ease,transform .2s ease;}
+  .dz-quota .qm-dots i.on{background:linear-gradient(180deg,#6bd484,#3fae5a);
+    box-shadow:0 0 0 1px rgba(63,174,90,.22);transform:scale(1.05);}
+  .dz-quota.warn{border-color:rgba(242,153,74,.28);
+    background:linear-gradient(135deg,rgba(242,153,74,.16),rgba(255,255,255,.04));}
+  .dz-quota.warn .qm-dots i.on{background:linear-gradient(180deg,#ffc46e,#f2994a);
+    box-shadow:0 0 0 1px rgba(242,153,74,.25);}
+  .dz-quota.danger{border-color:rgba(226,91,74,.3);
+    background:linear-gradient(135deg,rgba(226,91,74,.16),rgba(255,255,255,.04));}
+  .dz-quota.danger .qm-dots i.on{background:linear-gradient(180deg,#ff9a8c,#e25b4a);
+    box-shadow:0 0 0 1px rgba(226,91,74,.25);}
+  /* 低次数弹窗 */
+  .quota-mask{position:absolute;inset:0;background:rgba(17,24,39,.45);z-index:40;
+    display:none;align-items:center;justify-content:center;padding:24px;}
+  .quota-mask.show{display:flex;}
+  .quota-dialog{width:100%;background:#fff;border-radius:20px;padding:22px 20px 14px;
+    box-shadow:0 18px 40px rgba(0,0,0,.22);}
+  .quota-dialog .qd-tag{display:inline-block;font-size:11px;font-weight:700;color:var(--warn);
+    background:var(--warn-soft);padding:3px 10px;border-radius:999px;margin-bottom:10px;}
+  .quota-dialog h3{font-size:17px;font-weight:800;margin:0 0 8px;color:var(--ink);}
+  .quota-dialog p{font-size:13px;color:var(--ink-2);line-height:1.55;margin:0 0 18px;}
+  .quota-dialog .qd-acts{display:flex;flex-direction:column;gap:6px;}
+  .quota-dialog .qd-row{display:flex;gap:8px;}
+  .quota-dialog .qd-row button{flex:1;border:none;border-radius:12px;height:44px;font-size:14px;
+    font-weight:700;cursor:pointer;padding:0 8px;white-space:nowrap;}
+  .quota-dialog .qd-acts .vip{background:linear-gradient(180deg,#4bbf68,#3fae5a);color:#fff;
+    box-shadow:0 6px 14px rgba(63,174,90,.28);}
+  .quota-dialog .qd-acts .ad{background:#f2f3f5;color:var(--ink);}
+  .quota-dialog .qd-acts .later{background:transparent;color:var(--ink-2);height:36px;
+    font-weight:600;border:none;font-size:13px;cursor:pointer;}
+
+  .sec-head{display:flex;justify-content:space-between;align-items:center;margin:14px 0 8px;}
+  .sec-head.tight{margin:12px 0 6px;}
+  .sec-head.after-mode{margin:14px 0 8px;}
+  .sec-head h2{font-size:13px;font-weight:700;}
+  .sec-head a{font-size:12px;color:var(--ink-2);cursor:pointer;}
+
+  .card{background:var(--paper);border-radius:12px;padding:10px 12px;margin-bottom:8px;
+    display:flex;align-items:center;gap:10px;border:1px solid var(--line);}
+  .micon{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;
+    justify-content:center;font-size:18px;flex:0 0 auto;}
+  .micon.gray{background:#f2f3f5;color:var(--ink);}
+  .micon.green{background:var(--accent-soft);color:var(--accent);}
+  .minfo{flex:1;min-width:0;}
+  .minfo h3{font-size:13px;font-weight:700;margin:0 0 1px;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;line-height:1.2;}
+  .minfo p{font-size:11px;color:var(--ink-2);margin:0;line-height:1.2;}
+  .badge{font-size:10px;font-weight:700;padding:2px 7px;border-radius:14px;}
+  .badge-free{background:var(--accent-soft);color:var(--accent);}
+  .badge-vip{background:#fff4e8;color:var(--warn);}
+
+  /* 首页公告顶条（与 App 一致） */
+  /* 顶栏消息入口 */
+  .icon-btn.msg{position:relative;}
+  .icon-btn.msg .badge-dot{position:absolute;top:7px;right:8px;width:7px;height:7px;
+    border-radius:50%;background:#ef4444;border:1.5px solid #fff;}
+
+  /* 消息列表页 */
+  .msg-list{display:flex;flex-direction:column;gap:10px;}
+  .msg-item{background:var(--paper);border:1px solid var(--line);border-radius:16px;
+    padding:14px;cursor:pointer;}
+  .msg-item.unread{border-color:#f3d9b8;background:#fffdf9;}
+  .msg-item .row{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+  .msg-item .dot{width:7px;height:7px;border-radius:50%;background:var(--warn);flex:0 0 auto;}
+  .msg-item .dot.off{background:transparent;}
+  .msg-item .kind{font-size:11px;color:var(--warn);font-weight:700;background:#fff4e8;
+    padding:2px 8px;border-radius:20px;}
+  .msg-item .time{margin-left:auto;font-size:11px;color:var(--ink-2);}
+  .msg-item h3{font-size:14px;font-weight:700;margin:0 0 4px;}
+  .msg-item p{font-size:12px;color:var(--ink-2);line-height:1.45;margin:0;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+
+  /* 首页轮播 */
+  .home-carousel{position:relative;border-radius:16px;overflow:hidden;margin-bottom:12px;
+    height:108px;background:#1c1c1c;}
+  .home-carousel .track{display:flex;height:100%;width:300%;
+    transition:transform .35s ease;}
+  .home-carousel .slide{flex:0 0 33.333%;height:100%;padding:16px 18px;
+    display:flex;flex-direction:column;justify-content:flex-end;position:relative;color:#fff;}
+  .home-carousel .slide::before{content:"";position:absolute;inset:0;opacity:.95;}
+  .home-carousel .slide.s1::before{background:linear-gradient(135deg,#2b2b2b,#1c1c1c 55%,#245c34);}
+  .home-carousel .slide.s2::before{background:linear-gradient(135deg,#3a2a1a,#2b2b2b 50%,#8a5a22);}
+  .home-carousel .slide.s3::before{background:linear-gradient(135deg,#1a2a3a,#1c1c1c 50%,#2a5a7a);}
+  .home-carousel .slide .tag{position:relative;z-index:1;align-self:flex-start;
+    font-size:10px;padding:3px 8px;border-radius:20px;background:rgba(255,255,255,.16);margin-bottom:8px;}
+  .home-carousel .slide h3{position:relative;z-index:1;font-size:16px;font-weight:800;margin:0 0 4px;}
+  .home-carousel .slide p{position:relative;z-index:1;font-size:12px;color:rgba(255,255,255,.75);margin:0;}
+  .home-carousel .dots{position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;gap:5px;z-index:2;}
+  .home-carousel .dots i{width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.35);display:block;}
+  .home-carousel .dots i.on{width:14px;border-radius:4px;background:#fff;}
+  .mp-entry{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:12px 14px;
+    background:#fff;border:1px solid var(--line);border-radius:14px;cursor:pointer;}
+  .mp-entry:active{transform:scale(.99);}
+  .mp-entry .mp-ico{width:40px;height:40px;border-radius:12px;background:#e7f6eb;color:var(--accent);
+    display:flex;align-items:center;justify-content:center;flex:0 0 auto;}
+  .mp-entry .mp-ico .ico-svg{width:20px;height:20px;}
+  .mp-entry .mp-txt{flex:1;min-width:0;}
+  .mp-entry .mp-txt b{display:block;font-size:14px;font-weight:700;}
+  .mp-entry .mp-txt span{font-size:12px;color:var(--ink-2);}
+  .mp-entry .mp-go{font-size:12px;font-weight:700;color:var(--accent);white-space:nowrap;}
+  .carousel-pop{width:100%;background:#fff;border-radius:20px;overflow:hidden;
+    box-shadow:0 18px 48px rgba(0,0,0,.22);transform:scale(.94);opacity:0;
+    transition:transform .2s ease,opacity .2s ease;position:relative;}
+  .quota-mask.show .carousel-pop{transform:scale(1);opacity:1;}
+  .carousel-pop .cd-x{position:absolute;top:10px;right:10px;z-index:2;width:32px;height:32px;
+    border:none;border-radius:999px;background:rgba(0,0,0,.28);color:#fff;font-size:18px;
+    line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;
+    padding:0;}
+  .carousel-pop .cd-cover{height:118px;padding:16px;color:#fff;
+    display:flex;flex-direction:column;justify-content:flex-end;position:relative;}
+  .carousel-pop .cd-cover.s1{background:linear-gradient(135deg,#2b2b2b,#245c34);}
+  .carousel-pop .cd-cover.s2{background:linear-gradient(135deg,#3a2a1a,#8a5a22);}
+  .carousel-pop .cd-cover.s3{background:linear-gradient(135deg,#1a2a3a,#2a5a7a);}
+  .carousel-pop .cd-cover .tag{align-self:flex-start;font-size:11px;font-weight:700;
+    padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.18);margin-bottom:8px;}
+  .carousel-pop .cd-cover h3{font-size:16px;font-weight:800;margin:0;padding-right:36px;}
+  .carousel-pop .cd-pad{padding:16px 18px 14px;}
+  .carousel-pop .cd-body{font-size:13px;color:var(--ink-2);line-height:1.7;margin:0 0 14px;}
+  .carousel-pop .cd-acts{display:flex;flex-direction:column;gap:6px;}
+  .carousel-pop .cd-acts .qd-row{display:flex;gap:8px;}
+  .carousel-pop .cd-acts button{flex:1;border:none;border-radius:12px;height:44px;font-size:14px;
+    font-weight:700;cursor:pointer;}
+  .carousel-pop .cd-acts .go{background:linear-gradient(180deg,#4bbf68,#3fae5a);color:#fff;
+    box-shadow:0 4px 12px rgba(63,174,90,.28);}
+  .quota-dialog .qd-acts .mp{background:linear-gradient(180deg,#4bbf68,#3fae5a);color:#fff;
+    box-shadow:0 4px 12px rgba(63,174,90,.28);}
+
+  /* 下载模式：矮扁横排，对齐 App（防安卓系统字号撑高） */
+  .mode-row{display:flex;gap:8px;margin-bottom:2px;}
+  .mode-tile{flex:1;background:var(--paper);border:1px solid var(--line);border-radius:12px;
+    padding:8px 10px;display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0;}
+  .mode-tile .micon{width:28px;height:28px;border-radius:8px;flex:0 0 auto;}
+  .mode-tile .micon .ico-svg{width:15px;height:15px;}
+  .mode-tile .mtxt{flex:1;min-width:0;display:flex;flex-direction:column;gap:0;}
+  .mode-tile h3{font-size:12px;font-weight:700;margin:0;line-height:1.15;}
+  .mode-tile p{font-size:10px;color:var(--ink-2);line-height:1.2;margin:0;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .mode-tile .badge{padding:2px 6px;font-size:9px;flex:0 0 auto;}
+
+
+  .tabbar{flex:0 0 auto;height:76px;background:var(--paper);border-top:1px solid var(--line);
+    display:flex;padding:8px 6px 12px;}
+  .tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:3px;font-size:11px;color:var(--ink-2);cursor:pointer;}
+  .tab .ico{font-size:21px;height:26px;}
+  .tab.active{color:var(--primary);font-weight:700;}
+  .tab.active .ico{color:var(--primary);}
+
+  /* ===== 按压反馈 & toast ===== */
+  .clickable,.card,.icon-btn,.back,.setting-item,.platform,.seg button,
+  .plan,.cta,.paste-btn,.vip-tag,.tab,.play{cursor:pointer;
+    transition:transform .06s ease,opacity .15s ease;}
+  .clickable:active,.card:active,.icon-btn:active,.back:active,.setting-item:active,
+  .platform:active,.seg button:active,.plan:active,.cta:active,.paste-btn:active,.clear-btn:active,
+  .vip-tag:active,.tab:active,.play:active{transform:scale(.97);opacity:.85;}
+  #toast{position:absolute;left:50%;bottom:100px;transform:translateX(-50%) translateY(20px);
+    background:rgba(31,35,40,.92);color:#fff;font-size:13px;padding:10px 18px;border-radius:20px;
+    opacity:0;pointer-events:none;transition:opacity .25s ease,transform .25s ease;z-index:99;
+    white-space:nowrap;max-width:85%;}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+  /* ===== 解析预览页 ===== */
+  .preview-video{background:linear-gradient(180deg,#2b2b2b,#1c1c1c);border-radius:20px;
+    height:210px;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;}
+  .play{width:58px;height:58px;border-radius:50%;background:rgba(255,255,255,.92);color:var(--primary);
+    display:flex;align-items:center;justify-content:center;font-size:24px;box-shadow:0 6px 18px rgba(0,0,0,.3);}
+  .pv-meta{background:var(--paper);border-radius:18px;padding:16px;margin:14px 0;
+    border:1px solid var(--line);}
+  .pv-meta .title{font-size:15px;font-weight:700;margin-bottom:6px;}
+  .pv-meta .row{display:flex;justify-content:space-between;font-size:13px;
+    color:var(--ink-2);padding:4px 0;}
+  .pv-meta .row b{color:var(--ink);font-weight:600;}
+  .sel-block{margin:14px 0;}
+  .sel-label{font-size:13px;color:var(--ink-2);margin-bottom:8px;display:block;}
+  .chip-row{display:flex;gap:10px;flex-wrap:wrap;}
+  .chip{background:var(--paper);border:1px solid var(--line);border-radius:14px;
+    padding:10px 16px;font-size:13px;cursor:pointer;}
+  .chip.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600;}
+  .chip .sub{font-size:11px;color:var(--ink-2);display:block;margin-top:2px;}
+  .cta{background:var(--primary);color:#fff;border:none;border-radius:16px;height:54px;
+    width:100%;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px;display:flex;
+    align-items:center;justify-content:center;gap:8px;}
+  .cta.fast{background:var(--accent);}
+  .cta-row{display:flex;gap:12px;margin-top:12px;}
+  .cta-row .cta{flex:1;}
+  .download-tip{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:6px;
+    font-size:12px;color:var(--ink-2);}
+  .download-tip .ico-svg{width:15px;height:15px;color:var(--accent);}
+  .copy-btn{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--ink-2);
+    background:var(--bg);border:none;border-radius:16px;padding:4px 10px;cursor:pointer;flex:0 0 auto;}
+  .copy-btn .ico-svg{width:13px;height:13px;}
+  .copy-bar{display:flex;gap:10px;margin-top:12px;}
+  .copy-bar .copy-item{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;
+    font-size:13px;color:var(--ink);background:var(--paper);border:1px solid var(--line);
+    border-radius:14px;padding:11px;cursor:pointer;font-weight:600;}
+  .copy-bar .copy-item .ico-svg{width:16px;height:16px;color:var(--accent);}
+  /* 解析预览：常驻剩余次数 */
+  .pv-quota{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    height:28px;padding:0 12px;margin:0 0 12px;border-radius:10px;
+    background:#f7f8fa;border:1px solid var(--line);}
+  .pv-quota .pq-label{font-size:12px;font-weight:600;color:var(--ink-2);}
+  .pv-quota .pq-num{display:inline-flex;align-items:baseline;gap:4px;}
+  .pv-quota .pq-num b{font-size:18px;font-weight:800;line-height:1;color:var(--ink);}
+  .pv-quota .pq-num em{font-style:normal;font-size:11px;font-weight:600;color:var(--ink-2);}
+  .pv-quota.warn{background:var(--warn-soft);border-color:rgba(242,153,74,.28);}
+  .pv-quota.warn .pq-num b{color:var(--warn);}
+  .pv-quota.danger{background:#fff1ef;border-color:rgba(226,91,74,.28);}
+  .pv-quota.danger .pq-num b{color:#e25b4a;}
+
+  .progress-sec{background:var(--paper);border-radius:18px;padding:16px;border:1px solid var(--line);}
+  .progress-sec .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+  .progress-sec .top b{font-size:14px;}
+  .progress-sec .top span{font-size:13px;color:var(--accent);font-weight:700;}
+  .bar{height:8px;background:var(--bg);border-radius:6px;overflow:hidden;}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#6fd18a);
+    border-radius:6px;transition:width .4s;}
+  .speed{margin-top:10px;font-size:12px;color:var(--ink-2);display:flex;justify-content:space-between;}
+
+  /* ===== 下载列表页 ===== */
+  .seg{display:flex;background:var(--bg);border-radius:14px;padding:4px;margin-bottom:16px;}
+  .seg button{flex:1;border:none;background:transparent;padding:9px;font-size:13px;color:var(--ink-2);
+    border-radius:11px;cursor:pointer;}
+  .seg button.on{background:var(--paper);color:var(--primary);font-weight:700;
+    box-shadow:0 2px 6px rgba(0,0,0,.08);}
+
+  /* ===== 我的页 ===== */
+  .profile{background:var(--paper);border-radius:20px;padding:20px;display:flex;align-items:center;
+    gap:14px;border:1px solid var(--line);margin-bottom:16px;}
+  .avatar{width:60px;height:60px;border-radius:50%;background:linear-gradient(135deg,#3a3a3a,#1f2328);
+    display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 auto;}
+  .avatar svg{width:56px;height:56px;}
+  .vip-tag{margin-left:auto;background:#fff4e8;color:var(--warn);font-size:12px;font-weight:700;
+    padding:6px 12px;border-radius:20px;cursor:pointer;display:inline-flex;align-items:center;
+    gap:3px;white-space:nowrap;}
+  .profile .pname{font-size:17px;font-weight:800;}
+  .profile .tips{font-size:12px;color:var(--ink-2);margin-top:3px;}
+  .vip-tag{margin-left:auto;background:#fff4e8;color:var(--warn);font-size:12px;font-weight:700;
+    padding:6px 12px;border-radius:20px;}
+  .setting-group{background:var(--paper);border-radius:18px;border:1px solid var(--line);
+    overflow:hidden;margin-bottom:16px;}
+  .setting-item{display:flex;align-items:center;gap:12px;padding:15px 16px;cursor:pointer;
+    border-bottom:1px solid var(--line);font-size:14px;}
+  .setting-item:last-child{border-bottom:none;}
+  .setting-item .si-icon{font-size:18px;width:24px;text-align:center;}
+  .setting-item .val{margin-left:auto;color:var(--ink-2);font-size:13px;text-align:right;flex:0 0 auto;}
+  .setting-item .arrow{margin-left:6px;color:#c0c6cf;font-size:16px;flex:0 0 auto;}
+  /* 只有箭头、没有右侧文案时，箭头顶到右边 */
+  .setting-item > .arrow:last-child{margin-left:auto;}
+  .setting-item > .val + .arrow{margin-left:6px;}
+  .settings-foot{margin:22px 8px 8px;text-align:center;font-size:12px;color:#9aa3ad;line-height:1.7;}
+  .setting-label{font-size:12px;color:#9aa3ad;margin:2px 6px 8px;padding-left:2px;}
+  .acct-card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:18px 16px;margin-bottom:16px;}
+  .acct-hint{font-size:12px;color:var(--ink-2);line-height:1.7;margin:0 2px 16px;}
+  .field-row{display:flex;gap:10px;align-items:stretch;}
+  .field-row input{flex:1;min-width:0;}
+  .field-row .code-btn{flex:0 0 auto;border:1.5px solid var(--accent);background:var(--accent-soft);
+    color:var(--accent);border-radius:14px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer;
+    white-space:nowrap;}
+  .field-row .code-btn:disabled{opacity:.55;cursor:default;}
+  .doc-body{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:16px 18px;
+    font-size:13px;color:var(--ink-2);line-height:1.75;}
+  .doc-body h3{margin:0 0 10px;font-size:15px;color:var(--ink);}
+  .doc-body p{margin:0 0 10px;}
+  .contact-card{background:var(--paper);border-radius:18px;border:1px solid var(--line);
+    padding:16px;margin-bottom:16px;}
+  .contact-card .cc-title{font-size:15px;font-weight:700;margin-bottom:12px;display:flex;
+    align-items:center;gap:8px;}
+  .contact-card .cc-title .ico-svg{width:18px;height:18px;color:var(--accent);}
+  .contact-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);
+    font-size:13px;}
+  .contact-row:last-child{border-bottom:none;}
+  .contact-row .c-icon{width:32px;height:32px;border-radius:10px;background:var(--bg);
+    display:flex;align-items:center;justify-content:center;color:var(--ink);flex:0 0 auto;}
+  .contact-row .c-icon .ico-svg{width:16px;height:16px;}
+  .contact-row .c-label{color:var(--ink-2);flex:0 0 auto;}
+  .contact-row .c-val{color:var(--ink);font-weight:600;}
+  .contact-row .c-copy{margin-left:auto;color:var(--accent);font-size:12px;cursor:pointer;}
+  .qr-box{display:flex;justify-content:center;margin:14px 0 4px;}
+  .qr-placeholder{width:140px;height:140px;border:2px dashed var(--line);border-radius:14px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+    color:var(--ink-2);font-size:12px;background:var(--bg);}
+  .qr-placeholder .ico-svg{width:40px;height:40px;color:#c0c6cf;}
+  .qr-tip{text-align:center;font-size:12px;color:var(--ink-2);}
+
+  .pg{display:none;} .pg.show{display:block;}
+  /* 扁平化 SVG 图标 */
+  .ico-svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;
+    stroke-linecap:round;stroke-linejoin:round;display:block;}
+  .tab .ico-svg{width:23px;height:23px;stroke-width:1.9;}
+  .micon .ico-svg{width:22px;height:22px;}
+  .icon-btn .ico-svg{width:20px;height:20px;}
+  .si-icon .ico-svg{width:20px;height:20px;stroke-width:1.7;}
+  .back .ico-svg{width:20px;height:20px;stroke:var(--ink);}
+  .cta .ico-svg{width:18px;height:18px;stroke-width:2;}
+
+  /* ===== 会员页 ===== */
+  .vip-hero{background:linear-gradient(135deg,#2b2b2b,#1c1c1c);border-radius:22px;padding:26px 20px;
+    text-align:center;color:#fff;position:relative;overflow:hidden;box-shadow:0 10px 24px rgba(27,27,27,.25);}
+  .vip-hero::before{content:"";position:absolute;left:-20px;top:-20px;width:140px;height:140px;
+    background:radial-gradient(circle,rgba(242,153,74,.4),transparent 70%);}
+  .vip-hero::after{content:"";position:absolute;right:-20px;bottom:-20px;width:140px;height:140px;
+    background:radial-gradient(circle,rgba(242,153,74,.3),transparent 70%);}
+  .vip-crown{width:56px;height:56px;border-radius:50%;background:rgba(242,153,74,.2);color:var(--warn);
+    display:flex;align-items:center;justify-content:center;margin:0 auto 12px;}
+  .vip-crown svg{width:28px;height:28px;}
+  .vip-hero h2{font-size:20px;font-weight:800;margin-bottom:6px;}
+  .vip-hero p{font-size:13px;color:rgba(255,255,255,.7);}
+  .vip-perks{display:flex;gap:10px;margin:18px 0;}
+  .perk{flex:1;background:var(--paper);border:1px solid var(--line);border-radius:14px;
+    padding:14px 8px;text-align:center;}
+  .perk .p-ico{color:var(--accent);margin-bottom:6px;}
+  .perk .p-ico svg{width:22px;height:22px;margin:0 auto;}
+  .perk h4{font-size:13px;font-weight:700;margin-bottom:3px;}
+  .perk span{font-size:11px;color:var(--ink-2);}
+  .plan-group{margin-top:4px;}
+  .plan{background:var(--paper);border:2px solid var(--line);border-radius:18px;padding:16px;
+    display:flex;align-items:center;gap:12px;margin-bottom:12px;cursor:pointer;position:relative;}
+  .plan.on{border-color:var(--warn);background:#fffdf9;}
+  .plan .p-radio{width:20px;height:20px;border-radius:50%;border:2px solid #c0c6cf;flex:0 0 auto;
+    display:flex;align-items:center;justify-content:center;}
+  .plan.on .p-radio{border-color:var(--warn);}
+  .plan.on .p-radio::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--warn);}
+  .plan .p-info{flex:1;}
+  .plan .p-info h4{font-size:15px;font-weight:700;display:flex;align-items:center;gap:6px;}
+  .plan .p-info h4 .tag{font-size:10px;background:var(--warn);color:#fff;border-radius:6px;
+    padding:1px 5px;font-weight:700;}
+  .plan .p-info span{font-size:12px;color:var(--ink-2);display:block;margin-top:2px;}
+  .plan .p-price{text-align:right;}
+  .plan .p-price b{font-size:18px;font-weight:800;color:var(--warn);}
+  .plan .p-price small{font-size:11px;color:var(--ink-2);display:block;}
+  .vip-note{text-align:center;font-size:11px;color:var(--ink-2);margin-top:12px;}
+  .vip-note a{color:var(--accent);}
+
+  /* ===== 分销页 ===== */
+  .aff-hero{background:linear-gradient(135deg,#2b2b2b,#1c1c1c);border-radius:22px;padding:22px 20px;
+    color:#fff;position:relative;overflow:hidden;box-shadow:0 10px 24px rgba(27,27,27,.25);}
+  .aff-hero::before{content:"";position:absolute;right:-20px;top:-20px;width:150px;height:150px;
+    background:radial-gradient(circle,rgba(63,174,90,.4),transparent 70%);}
+  .aff-hero h2{font-size:19px;font-weight:800;margin-bottom:4px;}
+  .aff-hero p{font-size:13px;color:rgba(255,255,255,.7);}
+  .aff-stats{display:flex;margin:16px 0;}
+  .aff-stat{flex:1;text-align:center;}
+  .aff-stat:not(:last-child){border-right:1px solid rgba(255,255,255,.15);}
+  .aff-stat .num{font-size:17px;font-weight:800;color:var(--warn);white-space:nowrap;}
+  .aff-stat .lbl{font-size:10px;color:rgba(255,255,255,.6);margin-top:2px;}
+  .invite-box{background:var(--paper);border-radius:18px;padding:16px;border:1px solid var(--line);
+    margin-bottom:14px;}
+  .invite-box .inv-title{font-size:14px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px;}
+  .invite-box .inv-title .ico-svg{width:16px;height:16px;color:var(--accent);}
+  .inv-code{display:flex;align-items:center;gap:10px;background:var(--bg);border-radius:14px;
+    padding:12px 14px;margin-bottom:10px;}
+  .inv-code span{flex:1;font-size:18px;font-weight:800;letter-spacing:2px;color:var(--ink);}
+  .mini-copy{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:8px 14px;
+    font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;}
+  .inv-btn{width:100%;background:var(--primary);color:#fff;border:none;border-radius:14px;
+    height:46px;font-size:14px;font-weight:700;cursor:pointer;display:flex;align-items:center;
+    justify-content:center;gap:8px;}
+  .inv-btn .ico-svg{width:16px;height:16px;}
+  .rule-box{background:var(--paper);border-radius:18px;padding:16px;border:1px solid var(--line);}
+  .rule-box h3{font-size:14px;font-weight:700;margin-bottom:10px;}
+  .rule-box li{font-size:13px;color:var(--ink-2);line-height:1.9;margin-left:18px;}
+  .list-box{background:var(--paper);border-radius:18px;padding:16px;border:1px solid var(--line);}
+  .list-box h3{font-size:14px;font-weight:700;margin-bottom:12px;}
+  .list-item{display:flex;align-items:center;gap:10px;padding:12px 0;
+    border-bottom:1px solid var(--line);}
+  .list-item:last-child{border-bottom:none;}
+  .list-item .li-avatar{width:36px;height:36px;border-radius:50%;background:var(--bg);
+    display:flex;align-items:center;justify-content:center;color:var(--ink);flex:0 0 auto;}
+  .list-item .li-avatar .ico-svg{width:18px;height:18px;}
+  .list-item .li-info{flex:1;min-width:0;}
+  .list-item .li-info .li-name{font-size:13px;font-weight:600;color:var(--ink);}
+  .list-item .li-info .li-sub{font-size:11px;color:var(--ink-2);margin-top:2px;}
+  .list-item .li-money{font-size:14px;font-weight:700;color:var(--warn);white-space:nowrap;}
+  .li-status{font-size:10px;font-weight:700;padding:3px 8px;border-radius:12px;white-space:nowrap;}
+  .li-status.done{background:var(--accent-soft);color:var(--accent);}
+  .li-status.pending{background:#fff4e8;color:var(--warn);}
+  .list-empty{text-align:center;color:var(--ink-2);font-size:13px;padding:20px 0;}
+
+  /* ===== 底部弹窗 Bottom Sheet ===== */
+  .sheet-mask{position:absolute;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;
+    transition:opacity .25s ease;z-index:90;}
+  .sheet-mask.show{opacity:1;pointer-events:auto;}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--paper);border-radius:24px 24px 0 0;
+    transform:translateY(100%);transition:transform .28s ease;z-index:91;padding:8px 20px 26px;
+    max-height:80%;overflow-y:auto;}
+  .sheet.show{transform:translateY(0);}
+  .sheet-handle{width:40px;height:4px;background:#e0e3e8;border-radius:2px;margin:8px auto 16px;}
+  .sheet h3{font-size:17px;font-weight:800;text-align:center;margin-bottom:16px;}
+  .sheet-warn{display:flex;align-items:flex-start;gap:8px;background:#fff8ec;border-radius:12px;
+    padding:10px 12px;font-size:12px;color:var(--warn);line-height:1.6;margin-bottom:16px;}
+  .sheet-warn .ico-svg{width:16px;height:16px;flex:0 0 auto;margin-top:2px;}
+  .pay-option{display:flex;align-items:center;gap:12px;border:1.5px solid var(--line);border-radius:16px;
+    padding:14px;margin-bottom:12px;cursor:pointer;}
+  .pay-option.on{border-color:var(--accent);background:var(--accent-soft);}
+  .pay-option .po-icon{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;
+    justify-content:center;flex:0 0 auto;}
+  .po-alipay{background:#e8f4ff;color:#1677ff;}
+  .po-wechat{background:#e7f6eb;color:var(--accent);}
+  .pay-option .po-info{flex:1;}
+  .pay-option .po-info b{font-size:14px;display:block;}
+  .pay-option .po-info span{font-size:11px;color:var(--ink-2);}
+  .po-radio{width:20px;height:20px;border-radius:50%;border:2px solid #c0c6cf;flex:0 0 auto;
+    display:flex;align-items:center;justify-content:center;}
+  .pay-option.on .po-radio{border-color:var(--accent);}
+  .pay-option.on .po-radio::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--accent);}
+  .field{margin-bottom:14px;}
+  .field label{font-size:13px;color:var(--ink-2);display:block;margin-bottom:6px;}
+  .field input{width:100%;border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;
+    font-size:14px;outline:none;}
+  .field input:focus{border-color:var(--accent);}
+  .field .f-hint{font-size:11px;color:var(--warn);margin-top:4px;}
+  .sheet .cta{margin-top:4px;}
+  .sheet .link{display:block;text-align:center;font-size:13px;color:var(--ink-2);margin-top:12px;
+    cursor:pointer;}
+
+  /* ===== 意见反馈页 ===== */
+  .fb-hero{background:linear-gradient(135deg,#2b2b2b,#1c1c1c);border-radius:20px;padding:20px;
+    color:#fff;position:relative;overflow:hidden;margin-bottom:16px;}
+  .fb-hero::after{content:"";position:absolute;right:-20px;top:-20px;width:130px;height:130px;
+    background:radial-gradient(circle,rgba(63,174,90,.4),transparent 70%);}
+  .fb-hero .fb-title{font-size:16px;font-weight:800;margin-bottom:8px;display:flex;align-items:center;gap:6px;}
+  .fb-hero .fb-title .ico-svg{width:18px;height:18px;color:var(--accent);}
+  .fb-hero p{font-size:13px;color:rgba(255,255,255,.75);line-height:1.8;}
+  .fb-hero .fb-slogan{display:inline-block;margin-top:10px;font-size:13px;font-weight:700;
+    color:var(--warn);background:rgba(242,153,74,.15);padding:6px 12px;border-radius:20px;}
+  .fb-type-row{display:flex;gap:10px;margin-bottom:16px;}
+  .fb-type{flex:1;text-align:center;background:var(--paper);border:1.5px solid var(--line);
+    border-radius:14px;padding:12px 6px;cursor:pointer;font-size:13px;color:var(--ink-2);}
+  .fb-type.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:700;}
+  .fb-field{margin-bottom:14px;}
+  .fb-field label{font-size:13px;color:var(--ink-2);display:block;margin-bottom:6px;}
+  .fb-field textarea{width:100%;border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;
+    font-size:14px;outline:none;resize:none;min-height:120px;font-family:inherit;}
+  .fb-field textarea:focus{border-color:var(--accent);}
+  .fb-field input{width:100%;border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;
+    font-size:14px;outline:none;}
+  .fb-field input:focus{border-color:var(--accent);}
+  .fb-upload{margin-bottom:16px;}
+  .fb-upload label{font-size:13px;color:var(--ink-2);display:block;margin-bottom:6px;}
+  .upload-grid{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;}
+  .upload-item{width:72px;height:72px;border-radius:14px;overflow:hidden;position:relative;
+    border:1px solid var(--line);}
+  .upload-item img{width:100%;height:100%;object-fit:cover;display:block;}
+  .upload-add{width:72px;height:72px;border:2px dashed var(--line);border-radius:14px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+    color:var(--ink-2);font-size:11px;cursor:pointer;background:var(--paper);}
+  .upload-add .ico-svg{width:22px;height:22px;color:#c0c6cf;}
+  .upload-del{position:absolute;top:4px;right:4px;width:18px;height:18px;border-radius:50%;
+    background:rgba(0,0,0,.55);color:#fff;display:flex;align-items:center;justify-content:center;
+    font-size:12px;cursor:pointer;}
+  .demo-note{margin:18px auto 0;max-width:390px;font-size:13px;color:#5b6470;line-height:1.8;text-align:center;}
+
+  /* ===== 应用内打开外链（内置浏览器） ===== */
+  .phone.wb-open .tabbar{display:none;}
+  .wb-overlay{
+    position:absolute;left:0;right:0;top:50px;bottom:0;z-index:85;
+    background:#fff;display:none;flex-direction:column;
+    animation:none;
+  }
+  .wb-overlay.show{display:flex;animation:wbIn .28s ease;}
+  @keyframes wbIn{
+    from{transform:translateX(18px);opacity:.55;}
+    to{transform:translateX(0);opacity:1;}
+  }
+  .wb-chrome{
+    flex:0 0 auto;display:flex;align-items:center;gap:8px;
+    padding:8px 12px;border-bottom:1px solid var(--line);background:#fafbfc;
+  }
+  .wb-chrome .wb-back,.wb-chrome .wb-act{
+    width:36px;height:36px;border-radius:11px;border:1px solid var(--line);
+    background:#fff;display:flex;align-items:center;justify-content:center;
+    cursor:pointer;color:var(--ink);flex:0 0 auto;
+  }
+  .wb-chrome .wb-back:active,.wb-chrome .wb-act:active{transform:scale(.96);}
+  .wb-chrome .wb-back .ico-svg,.wb-chrome .wb-act .ico-svg{width:18px;height:18px;}
+  .wb-meta{flex:1;min-width:0;text-align:center;padding:0 2px;}
+  .wb-meta .wb-title{font-size:14px;font-weight:700;color:var(--ink);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .wb-meta .wb-url{font-size:11px;color:var(--ink-2);margin-top:2px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .wb-body{flex:1;overflow-y:auto;background:#f3f4f6;-webkit-overflow-scrolling:touch;}
+  .wb-page{
+    margin:12px;background:#fff;border-radius:16px;overflow:hidden;
+    border:1px solid #e8eaee;box-shadow:0 8px 24px rgba(20,20,20,.06);
+  }
+  .wb-hero{
+    padding:28px 20px 22px;color:#fff;position:relative;overflow:hidden;
+    background:linear-gradient(145deg,#2b2b2b 0%,#1c1c1c 55%,#245c34 100%);
+  }
+  .wb-hero.warm{background:linear-gradient(145deg,#3a2a1a,#2b2b2b 50%,#8a5a22);}
+  .wb-hero.cool{background:linear-gradient(145deg,#1a2a3a,#1c1c1c 50%,#2a5a7a);}
+  .wb-hero::after{content:"";position:absolute;right:-24px;top:-28px;width:140px;height:140px;
+    background:radial-gradient(circle,rgba(63,174,90,.35),transparent 70%);pointer-events:none;}
+  .wb-hero .tag{display:inline-block;font-size:11px;font-weight:700;padding:3px 9px;
+    border-radius:999px;background:rgba(255,255,255,.14);margin-bottom:12px;}
+  .wb-hero h2{font-size:20px;font-weight:800;line-height:1.35;margin:0 0 8px;position:relative;z-index:1;}
+  .wb-hero p{font-size:13px;color:rgba(255,255,255,.78);line-height:1.6;margin:0;position:relative;z-index:1;}
+  .wb-content{padding:18px 18px 8px;}
+  .wb-content h3{font-size:15px;font-weight:800;margin:0 0 10px;}
+  .wb-content p{font-size:13px;color:var(--ink-2);line-height:1.75;margin:0 0 12px;}
+  .wb-content ul{margin:0 0 14px 18px;color:var(--ink-2);font-size:13px;line-height:1.85;}
+  .wb-cta{
+    margin:4px 18px 18px;height:46px;border:none;border-radius:14px;width:calc(100% - 36px);
+    background:linear-gradient(180deg,#4bbf68,#3fae5a);color:#fff;font-size:15px;font-weight:700;
+    cursor:pointer;box-shadow:0 6px 16px rgba(63,174,90,.28);
+  }
+  .wb-cta:active{transform:scale(.98);}
+  .wb-foot{
+    flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:10px 14px calc(12px + env(safe-area-inset-bottom,0));border-top:1px solid var(--line);
+    background:#fff;
+  }
+  .wb-foot .hint{font-size:11px;color:var(--ink-2);line-height:1.4;}
+  .wb-foot .ext{
+    border:1px solid var(--line);background:#f5f6f8;color:var(--ink);
+    border-radius:999px;height:34px;padding:0 12px;font-size:12px;font-weight:600;cursor:pointer;
+    white-space:nowrap;
+  }
+</style>
+</head>
+<body>
+
+<!-- 扁平化 SVG 图标库 -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6 8-6s8 2 8 6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 3v14"/><path d="m7 12 5 5 5-5"/><path d="M4 21h16"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="2.5"/><path d="m17 10 4-2v8l-4-2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10 21a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 2h8l4 4v16H6z"/><path d="M14 2v4h4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.3.9-4.5 4.4 1 6.3-5.5-2.9-5.5 2.9 1-6.3L3 12.4l6.3-.9z"/></symbol>
+  <symbol id="i-feedback" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H5l-2 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="m3 7 4 4 5-7 5 7 4-4-2 11H5z"/></symbol>
+  <symbol id="i-panda" viewBox="0 0 24 24"><circle cx="8" cy="8.5" r="3.6"/><circle cx="16" cy="8.5" r="3.6"/><circle cx="12" cy="15" r="6.6"/><circle cx="7.6" cy="7.9" r=".85" fill="currentColor" stroke="none"/><circle cx="15.6" cy="7.9" r=".85" fill="currentColor" stroke="none"/><path d="M12 12.8c-1 0-1.7 1.2-1.7 1.8 0 .8.8 1.5 1.7 1.5s1.7-.7 1.7-1.5c0-.6-.7-1.8-1.7-1.8z"/><path d="M11.9 6.5c0 .6-1.6.4-1.8 1M12.1 6.5c0 .6 1.6.4 1.8 1"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 17 5-5 3 3 3-3 5 5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-wechat" viewBox="0 0 24 24"><path d="M9 5C5.7 5 3 7.2 3 10c0 1.6.9 3 2.3 3.9L4.5 16l2.2-1.1c.7.2 1.5.3 2.3.3v0"/><path d="M13 8.5c3.3 0 6 2.2 6 5s-2.7 5-6 5c-.8 0-1.6-.1-2.3-.4L8 19.5l.8-2.1C7.1 16.4 6 14.8 6 13.5c0-2.8 3.1-5 7-5z"/><path d="M9.5 9.5h.01M14.5 13.5h.01"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3 7 9 6 9-6"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM21 14h0M14 21h0"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.3 10.8 7.4-4.3M8.3 13.2l7.4 4.3"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2.5"/><path d="M3 10h18"/><path d="M16 14h.01"/></symbol>
+  <symbol id="i-alipay" viewBox="0 0 24 24"><path d="M7 8h10v4a5 5 0 0 1-10 0z"/><path d="M7 12c0 3 2 5 5 5 3 0 5-2 5-5H7z"/><path d="M8 5h8"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="16" r="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="16" r="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
+</svg>
+
+<div class="phone">
+  <div class="statusbar">
+    <span>9:41</span><span class="dots"><i></i><i></i><i></i></span>
+  </div>
+
+  <div class="screen">
+
+    <!-- ============ 首页 ============ -->
+    <section class="pg show" id="home">
+      <div class="appbar appbar-center">
+        <div class="side">
+          <div class="icon-btn msg" onclick="go('messages')" title="消息">
+            <svg class="ico-svg"><use href="#i-bell"/></svg>
+            <span class="badge-dot"></span>
+          </div>
+        </div>
+        <div class="title" style="display:flex;align-items:center;gap:7px;">
+          <div class="logo" style="width:30px;height:30px;"><div class="ear l"></div><div class="ear r"></div>
+            <div class="face" style="width:19px;height:16px;"><i></i><i></i></div></div>
+          <span style="font-size:19px;">极速<span style="color:var(--accent);">熊猫</span></span>
+        </div>
+        <div class="side"><div class="icon-btn" onclick="go('me')"><svg class="ico-svg"><use href="#i-settings"/></svg></div></div>
+      </div>
+
+      <div class="home-carousel" id="homeCarousel" onclick="openCarouselDetail(event)">
+        <div class="track" id="homeCarouselTrack">
+          <div class="slide s1" data-link="url" data-web="vip"
+               data-title="开通会员解锁加速"
+               data-sub="长视频多线程提速 · 无限次解析"
+               data-detail="开通会员后可加速下载，长视频多线程提速，并享受无限次解析与免广告。">
+            <span class="tag">活动</span>
+            <h3>开通会员解锁加速</h3>
+            <p>长视频多线程提速 · 无限次解析</p>
+          </div>
+          <div class="slide s2" data-link="mp" data-mp-path="pages/tasks/tasks"
+               data-title="新用户赠送解析次数"
+               data-sub="用完还可每日领取 · 任务中心看广告"
+               data-detail="次数用完后，可到微信小程序「任务中心」看广告再领次数。点下方按钮将打开小程序。">
+            <span class="tag">福利</span>
+            <h3>新用户赠送解析次数</h3>
+            <p>用完还可每日领取 · 任务中心看广告</p>
+          </div>
+          <div class="slide s3" data-link="route" data-route="preview"
+               data-title="多平台一键提取"
+               data-sub="抖音 / 快手 / B站 / 小红书 / 视频号"
+               data-detail="支持多平台分享链接解析。粘贴链接后即可提取下载。">
+            <span class="tag">支持</span>
+            <h3>多平台一键提取</h3>
+            <p>抖音 / 快手 / B站 / 小红书 / 视频号</p>
+          </div>
+        </div>
+        <div class="dots" id="homeCarouselDots"><i class="on"></i><i></i><i></i></div>
+      </div>
+
+      <div class="quota-demo" title="设计预览：普通用户看次数；会员不显示">
+        <button type="button" data-q="5" onclick="setQuotaDemo(5)">新用户/5次</button>
+        <button type="button" class="on" data-q="2" onclick="setQuotaDemo(2)">普通/2次</button>
+        <button type="button" data-q="0" onclick="setQuotaDemo(0)">0次</button>
+        <button type="button" data-vip="1" onclick="setVipDemo(true)">会员</button>
+      </div>
+
+      <div class="drop-zone">
+        <div class="dz-quota warn" id="quotaLeft">
+          <div class="qm-meta">
+            <span class="qm-label">今日剩余</span>
+            <div class="qm-dots" id="quotaDots" aria-hidden="true" title="剩余 2 次">
+              <i class="on"></i><i class="on"></i><i></i><i></i><i></i>
+            </div>
+          </div>
+        </div>
+        <div class="dz-input-row">
+          <input type="text" placeholder="粘贴视频链接到这里…">
+        </div>
+        <div class="dz-actions">
+          <button class="clear-btn" onclick="this.closest('.drop-zone').querySelector('input').value='';toast('已清空')">
+            <svg class="ico-svg"><use href="#i-trash"/></svg>清空内容
+          </button>
+          <button class="paste-btn" onclick="toast('链接解析中…')">
+            <svg class="ico-svg"><use href="#i-copy"/></svg>粘贴解析
+          </button>
+        </div>
+      </div>
+
+      <div class="sec-head tight"><h2>下载模式</h2></div>
+      <div class="mode-row">
+        <div class="mode-tile" onclick="go('preview')">
+          <div class="micon gray"><svg class="ico-svg"><use href="#i-arrow-down"/></svg></div>
+          <div class="mtxt">
+            <h3>普通下载</h3>
+            <p>每日送次数</p>
+          </div>
+          <span class="badge badge-free">免费</span>
+        </div>
+        <div class="mode-tile" onclick="go('vip')">
+          <div class="micon green"><svg class="ico-svg"><use href="#i-bolt"/></svg></div>
+          <div class="mtxt">
+            <h3>加速下载</h3>
+            <p>会员专享</p>
+          </div>
+          <span class="badge badge-vip">VIP</span>
+        </div>
+      </div>
+
+      <div class="sec-head after-mode"><h2>最近下载</h2><a onclick="go('downloads')">全部 ›</a></div>
+      <div class="card">
+        <div class="micon gray"><svg class="ico-svg"><use href="#i-video"/></svg></div>
+        <div class="minfo"><h3>我的旅行 vlog.mp4</h3><p>128 MB · 已完成</p></div>
+        <span class="badge badge-free"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-check"/></svg></span>
+      </div>
+      <div class="card">
+        <div class="micon gray"><svg class="ico-svg"><use href="#i-video"/></svg></div>
+        <div class="minfo"><h3>美食教程合集.mp4</h3><p>85 MB · 加速中…</p></div>
+        <span class="badge badge-vip" style="color:var(--warn);">42%</span>
+      </div>
+    </section>
+
+    <!-- ============ 消息列表（公告收入此处，首页不再顶条展示） ============ -->
+    <section class="pg" id="messages">
+      <div class="appbar appbar-center">
+        <div class="side"><div class="back" onclick="go('home')"><svg class="ico-svg"><use href="#i-chevron-left"/></svg></div></div>
+        <div class="title">消息</div>
+        <div class="side"></div>
+      </div>
+      <div class="msg-list">
+        <div class="msg-item unread" onclick="toast('打开消息详情')">
+          <div class="row"><span class="dot"></span><span class="kind">公告</span><span class="time">今天 09:12</span></div>
+          <h3>视频号解析维护说明</h3>
+          <p>今日 02:00–04:00 升级，部分平台可能失败，请稍后再试。维护结束后将自动恢复。</p>
+        </div>
+        <div class="msg-item unread" onclick="toast('打开消息详情')">
+          <div class="row"><span class="dot"></span><span class="kind">活动</span><span class="time">昨天 18:40</span></div>
+          <h3>会员加速限时优惠</h3>
+          <p>开通年卡解锁长视频加速与无限解析，活动期内更划算。</p>
+        </div>
+        <div class="msg-item" onclick="toast('打开消息详情')">
+          <div class="row"><span class="dot off"></span><span class="kind">系统</span><span class="time">12-10</span></div>
+          <h3>新用户福利到账</h3>
+          <p>已为你发放解析次数，可在首页普通下载中使用；用完可到任务中心领取。</p>
+        </div>
+        <div class="msg-item" onclick="toast('打开消息详情')">
+          <div class="row"><span class="dot off"></span><span class="kind">公告</span><span class="time">12-05</span></div>
+          <h3>支持平台更新</h3>
+          <p>新增更多短视频平台解析能力，粘贴分享链接即可提取。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 解析预览页 ============ -->
+    <section class="pg" id="preview">
+      <div class="appbar appbar-center">
+        <div class="side"><div class="back" onclick="go('home')"><svg class="ico-svg"><use href="#i-chevron-left"/></svg></div></div>
+        <div class="title">解析预览</div>
+        <div class="side"><div class="icon-btn" onclick="toast('更多操作')"><svg class="ico-svg"><use href="#i-more"/></svg></div></div>
+      </div>
+
+      <div class="pv-quota warn" id="pvQuota">
+        <span class="pq-label">今日剩余解析</span>
+        <span class="pq-num"><b id="pvQuotaNum">2</b><em>次</em></span>
+      </div>
+
+      <div class="preview-video" onclick="toast('播放预览')">
+        <svg class="play" viewBox="0 0 24 24" style="fill:var(--ink);"><path d="M8 5.5v13l11-6.5z"/></svg>
+      </div>
+
+      <div class="pv-meta">
+        <div class="title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span id="pv-title">秋日山野徒步丨治愈短片</span>
+          <button class="copy-btn" onclick="copyTitle()"><svg class="ico-svg"><use href="#i-copy"/></svg>复制标题</button>
+        </div>
+        <div class="row"><span>作者</span><b id="pv-author">@山野小鹿</b></div>
+        <div class="row"><span>时长</span><b id="pv-duration">02:36</b></div>
+        <div class="row"><span>来源</span><b id="pv-source">抖音</b></div>
+      </div>
+
+      <div class="copy-bar">
+        <div class="copy-item" onclick="copyText()"><svg class="ico-svg"><use href="#i-copy"/></svg>复制文案</div>
+        <div class="copy-item" onclick="shareTip()"><svg class="ico-svg"><use href="#i-more"/></svg>复制链接</div>
+      </div>
+
+      <div class="cta-row">
+        <button class="cta" onclick="previewNormalDownload()"><svg class="ico-svg"><use href="#i-arrow-down"/></svg> 普通下载</button>
+        <button class="cta fast" onclick="previewFastDownload()"><svg class="ico-svg"><use href="#i-bolt"/></svg> 加速下载</button>
+      </div>
+      <div class="download-tip"><svg class="ico-svg"><use href="#i-photo"/></svg> 下载时再提示开通 · 预览页不抢先推销</div>
+    </section>
+
+    <!-- ============ 下载列表页 ============ -->
+    <section class="pg" id="downloads">
+      <div class="appbar appbar-center">
+        <div class="side"></div>
+        <div class="title">下载记录</div>
+        <div class="side"><div class="icon-btn" onclick="toast('下载记录已清空')"><svg class="ico-svg"><use href="#i-trash"/></svg></div></div>
+      </div>
+
+      <div class="seg">
+        <button class="on" onclick="seg(this)">全部</button><button onclick="seg(this)">下载中</button><button onclick="seg(this)">已完成</button>
+      </div>
+
+      <div class="progress-sec">
+        <div class="top"><b>美食教程合集.mp4</b><span>42%</span></div>
+        <div class="bar"><i style="width:42%;"></i></div>
+        <div class="speed"><span><svg class="ico-svg" style="width:14px;height:14px;display:inline-block;vertical-align:-2px;"><use href="#i-bolt"/></svg> 加速下载中</span><span>8.4 MB/s</span></div>
+      </div>
+
+      <div class="sec-head"><h2>已完成</h2></div>
+      <div class="card">
+        <div class="micon gray"><svg class="ico-svg"><use href="#i-video"/></svg></div>
+        <div class="minfo"><h3>我的旅行 vlog.mp4</h3><p>128 MB · 今天 14:30</p></div>
+        <span class="badge badge-free"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-check"/></svg></span>
+      </div>
+      <div class="card">
+        <div class="micon gray"><svg class="ico-svg"><use href="#i-video"/></svg></div>
+        <div class="minfo"><h3>健身动作教学.mp4</h3><p>54 MB · 昨天 21:12</p></div>
+        <span class="badge badge-free"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-check"/></svg></span>
+      </div>
+    </section>
+
+    <!-- ============ 我的页 ============ -->
+    <section class="pg" id="me">
+      <div class="appbar appbar-center">
+        <div class="side"></div>
+        <div class="title">我的</div>
+        <div class="side"><div class="icon-btn" onclick="go('settings')" title="设置"><svg class="ico-svg"><use href="#i-settings"/></svg></div></div>
+      </div>
+
+      <div class="profile">
+        <div class="avatar"><svg viewBox="0 0 48 48" style="fill:#1f2328;"><circle cx="24" cy="24" r="24" fill="#f0f0f0"/><circle cx="17.5" cy="20" r="7" fill="#2b2b2b"/><circle cx="31" cy="20" r="7" fill="#2b2b2b"/><circle cx="15.5" cy="19" r="1.8" fill="#fff"/><circle cx="29" cy="19" r="1.8" fill="#fff"/><circle cx="24" cy="28" r="6" fill="#2b2b2b"/><path d="M24 25.5c-1.6 0-2.4 1.8-2.4 2.6 0 1.2 1 2.2 2.4 2.2s2.4-1 2.4-2.2c0-.8-.8-2.6-2.4-2.6z" fill="#fff"/></svg></div>
+        <div>
+          <div class="pname">熊猫用户</div>
+          <div class="tips">138****8000</div>
+        </div>
+        <span class="vip-tag" onclick="go('vip')"><svg class="ico-svg" style="width:14px;height:14px;"><use href="#i-crown"/></svg>开通 VIP</span>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-item" onclick="go('vip')"><span class="si-icon"><svg class="ico-svg"><use href="#i-bolt"/></svg></span>加速下载<span class="val">VIP 专享</span><span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+        <div class="setting-item" onclick="go('affiliate')"><span class="si-icon"><svg class="ico-svg"><use href="#i-share"/></svg></span>推广赚钱<span class="val">分销赚佣金</span><span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-item" onclick="openInAppWeb('site')"><span class="si-icon"><svg class="ico-svg"><use href="#i-globe"/></svg></span>官方网站<span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+        <div class="setting-item" onclick="go('feedback')"><span class="si-icon"><svg class="ico-svg"><use href="#i-feedback"/></svg></span>意见反馈<span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+        <div class="setting-item" onclick="go('settings')"><span class="si-icon"><svg class="ico-svg"><use href="#i-settings"/></svg></span>设置<span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+      </div>
+
+      <div class="contact-card">
+        <div class="cc-title"><svg class="ico-svg"><use href="#i-feedback"/></svg> 联系我们</div>
+        <div class="contact-row">
+          <div class="c-icon"><svg class="ico-svg"><use href="#i-wechat"/></svg></div>
+          <span class="c-label">客服微信</span>
+          <span class="c-val" id="contact-wechat">jisuxiongmao_kefu</span>
+          <span class="c-copy" onclick="clip(document.getElementById('contact-wechat').textContent.trim())">复制</span>
+        </div>
+        <div class="contact-row">
+          <div class="c-icon"><svg class="ico-svg"><use href="#i-mail"/></svg></div>
+          <span class="c-label">QQ 邮箱</span>
+          <span class="c-val" id="contact-mail">123456789@qq.com</span>
+          <span class="c-copy" onclick="clip(document.getElementById('contact-mail').textContent.trim())">复制</span>
+        </div>
+        <div class="qr-box">
+          <div class="qr-placeholder">
+            <svg class="ico-svg"><use href="#i-qr"/></svg>
+            <span>微信二维码</span>
+          </div>
+        </div>
+        <div class="qr-tip">扫码添加客服微信</div>
+      </div>
+    </section>
+
+    <!-- ============ 设置内页（参考：协议 / 缓存 / 版本） ============ -->
+    <section class="pg" id="settings">
+      <div class="appbar appbar-center">
+        <div class="side"><div class="back" onclick="go('me')"><svg class="ico-svg"><use href="#i-chevron-left"/></svg></div></div>
+        <div class="title">设置</div>
+        <div class="side"></div>
+      </div>
+
+      <div class="setting-label">账号配置</div>
+      <div class="setting-group">
+        <div class="setting-item">手机号<span class="val">138****8000</span></div>
+        <div class="setting-item" onclick="go('bind-email')">绑定邮箱<span class="val" id="email-status">未绑定</span><span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+        <div class="setting-item" onclick="go('set-password')">登录密码<span class="val" id="pwd-status">未设置</span><span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-item" onclick="go('privacy')">隐私保护指引<span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+        <div class="setting-item" onclick="go('terms')">用户服务协议<span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-item" onclick="toast('缓存已清除')">清除缓存<span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+        <div class="setting-item" onclick="toast('请到系统设置重新授权通知')">消息通知<span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-item" onclick="toast('当前版本 v1.0.2')">当前版本<span class="val">v1.0.2</span><span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+        <div class="setting-item">应用名称<span class="val">极速熊猫</span><span class="arrow"><svg class="ico-svg" style="width:16px;height:16px;"><use href="#i-chevron-right"/></svg></span></div>
+      </div>
+
+      <div class="settings-foot">短视频去水印提取工具，粘贴分享链接即可解析下载</div>
+    </section>
+
+    <!-- 设置密码 -->
+    <section class="pg" id="set-password">
+      <div class="appbar appbar-center">
+        <div class="side"><div class="back" onclick="go('settings')"><svg class="ico-svg"><use href="#i-chevron-left"/></svg></div></div>
+        <div class="title">设置密码</div>
+        <div class="side"></div>
+      </div>
+
+      <p class="acct-hint">设置后可用手机号 + 密码登录。未设置密码的账号，也可在此完成首次设置。</p>
+
+      <div class="acct-card">
+        <div class="field">
+          <label>当前手机号</label>
+          <input type="text" value="138****8000" disabled style="background:var(--bg);color:var(--ink-2);">
+        </div>
+        <div class="field">
+          <label>验证码</label>
+          <div class="field-row">
+            <input type="text" id="pwd-code" placeholder="请输入验证码" maxlength="6" inputmode="numeric">
+            <button type="button" class="code-btn" id="pwd-code-btn" onclick="sendPwdCode(this)">获取验证码</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>新密码</label>
+          <input type="password" id="pwd-new" placeholder="至少 6 位" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label>确认密码</label>
+          <input type="password" id="pwd-new2" placeholder="再次输入密码" autocomplete="new-password">
+        </div>
+        <button class="cta fast" onclick="savePassword()">确认设置</button>
+      </div>
+    </section>
+
+    <!-- 绑定邮箱 -->
+    <section class="pg" id="bind-email">
+      <div class="appbar appbar-center">
+        <div class="side"><div class="back" onclick="go('settings')"><svg class="ico-svg"><use href="#i-chevron-left"/></svg></div></div>
+        <div class="title">绑定邮箱</div>
+        <div class="side"></div>
+      </div>
+      <p class="acct-hint">绑定后可用邮箱登录，忘记密码时也可向邮箱发送验证码重置。</p>
+      <div class="acct-card">
+        <div class="field">
+          <label>邮箱</label>
+          <input type="email" id="bind-email-input" placeholder="请输入邮箱">
+        </div>
+        <div class="field">
+          <label>验证码</label>
+          <div class="field-row">
+            <input type="text" id="bind-email-code" placeholder="请输入邮箱验证码" maxlength="6" inputmode="numeric">
+            <button type="button" class="code-btn" onclick="toast('验证码已发送到邮箱')">获取验证码</button>
+          </div>
+        </div>
+        <button class="cta fast" onclick="document.getElementById('email-status').textContent='已绑定';toast('邮箱已绑定');go('settings')">确认绑定</button>
+      </div>
+    </section>
+
+    <!-- 隐私政策 -->
+    <section class="pg" id="privacy">
+      <div class="appbar appbar-center">
+        <div class="side"><div class="back" onclick="go('settings')"><svg class="ico-svg"><use href="#i-chevron-left"/></svg></div></div>
+        <div class="title">隐私保护指引</div>
+        <div class="side"></div>
+      </div>
+      <div class="doc-body">
+        <h3>我们如何保护你的信息</h3>
+        <p>本指引说明我们收集、使用、存储与保护个人信息的方式。使用本产品即表示你已阅读并理解相关说明。</p>
+        <p>我们仅在提供解析下载、账号登录、会员服务等必要场景下处理信息，不会出售你的个人信息。</p>
+        <p>完整条文以管理后台「用户协议 / 隐私政策」配置内容为准（接入 App 时读取线上文案）。</p>
+      </div>
+    </section>
+
+    <!-- 用户服务协议 -->
+    <section class="pg" id="terms">
+      <div class="appbar appbar-center">
+        <div class="side"><div class="back" onclick="go('settings')"><svg class="ico-svg"><use href="#i-chevron-left"/></svg></div></div>
+        <div class="title">用户服务协议</div>
+        <div class="side"></div>
+      </div>
+      <div class="doc-body">
+        <h3>服务使用约定</h3>
+        <p>欢迎使用极速熊猫。请在使用前仔细阅读本协议。继续使用即视为同意相关条款。</p>
+        <p>你应合法使用本产品，不得利用服务从事违法违规活动。虚拟商品一经开通通常不支持退款，以页面说明为准。</p>
+        <p>完整条文以管理后台配置内容为准（接入 App 时读取线上文案）。</p>
+      </div>
+    </section>
+
+    <!-- ============ 会员页 ============ -->
+    <section class="pg" id="vip">
+      <div class="appbar appbar-center">
+        <div class="side"><div class="back" onclick="go('me')"><svg class="ico-svg"><use href="#i-chevron-left"/></svg></div></div>
+        <div class="title">开通会员</div>
+        <div class="side"><div class="icon-btn" onclick="toast('更多操作')"><svg class="ico-svg"><use href="#i-more"/></svg></div></div>
+      </div>
+
+      <div class="vip-hero">
+        <div class="vip-crown"><svg class="ico-svg"><use href="#i-crown"/></svg></div>
+        <h2>极速熊猫 VIP</h2>
+        <p>无限解析 · 免广告 · App 可加速</p>
+      </div>
+
+      <div class="vip-perks">
+        <div class="perk">
+          <div class="p-ico"><svg class="ico-svg"><use href="#i-download"/></svg></div>
+          <h4>无限解析</h4><span>不限次数</span>
+        </div>
+        <div class="perk">
+          <div class="p-ico"><svg class="ico-svg"><use href="#i-shield"/></svg></div>
+          <h4>免广告</h4><span>下载不用看广告</span>
+        </div>
+        <div class="perk">
+          <div class="p-ico"><svg class="ico-svg"><use href="#i-bolt"/></svg></div>
+          <h4>多线程加速</h4><span>App 专享</span>
+        </div>
+      </div>
+
+      <div class="sec-head"><h2>选择套餐</h2></div>
+      <div class="plan-group">
+        <div class="plan" onclick="selectPlan(this)">
+          <div class="p-radio"></div>
+          <div class="p-info"><h4>月卡</h4><span>适合短期体验</span></div>
+          <div class="p-price"><b>¥19.9</b><small>/月</small></div>
+        </div>
+        <div class="plan" onclick="selectPlan(this)">
+          <div class="p-radio"></div>
+          <div class="p-info"><h4>半年卡</h4><span>折合每月约 ¥9.8</span></div>
+          <div class="p-price"><b>¥59</b><small>/半年</small></div>
+        </div>
+        <div class="plan on" onclick="selectPlan(this)">
+          <div class="p-radio"></div>
+          <div class="p-info"><h4>年卡 <span class="tag">最划算</span></h4><span>折合每月约 ¥8.25</span></div>
+          <div class="p-price"><b>¥99</b><small>/年</small></div>
+        </div>
+      </div>
+
+      <button class="cta fast" style="background:var(--warn);" onclick="toast('支付通道开发中')">立即开通</button>
+      <p class="vip-note">开通即同意 <a>《会员服务协议》</a> · 虚拟商品不支持退款</p>
+
+      <div class="card" onclick="go('affiliate')" style="margin-top:18px;">
+        <div class="micon green"><svg class="ico-svg"><use href="#i-share"/></svg></div>
+        <div class="minfo"><h3>推广赚钱</h3><p>邀请好友开通会员，最高得 50% 佣金</p></div>
+        <span class="badge badge-vip" style="color:var(--warn);">分销 ›</span>
+      </div>
+    </section>
+
+    <!-- ============ 分销页 ============ -->
+    <section class="pg" id="affiliate">
+      <div class="appbar appbar-center">
+        <div class="side"><div class="back" onclick="go('vip')"><svg class="ico-svg"><use href="#i-chevron-left"/></svg></div></div>
+        <div class="title">分销中心</div>
+        <div class="side"><div class="icon-btn" onclick="toast('分销规则')"><svg class="ico-svg"><use href="#i-more"/></svg></div></div>
+      </div>
+
+      <div class="aff-hero">
+        <h2>推广极速熊猫，轻松赚佣金</h2>
+        <p>好友通过你的邀请码开通会员，你即可获得收益</p>
+        <div class="aff-stats">
+          <div class="aff-stat"><div class="num">¥0.00</div><div class="lbl">累计佣金</div></div>
+          <div class="aff-stat"><div class="num">¥0.00</div><div class="lbl">可提现余额</div></div>
+          <div class="aff-stat"><div class="num">0</div><div class="lbl">已开通会员</div></div>
+          <div class="aff-stat"><div class="num">30%</div><div class="lbl">分佣比例</div></div>
+        </div>
+      </div>
+
+      <div class="sec-head"><h2>我的邀请</h2></div>
+      <div class="invite-box">
+        <div class="inv-title"><svg class="ico-svg"><use href="#i-crown"/></svg> 我的邀请码</div>
+        <div class="inv-code">
+          <span id="inv-code">XSP-8K3M7P</span>
+          <button class="mini-copy" onclick="clip(document.getElementById('inv-code').textContent.trim())">复制</button>
+        </div>
+        <button class="inv-btn" onclick="toast('已生成推广链接')"><svg class="ico-svg"><use href="#i-share"/></svg> 复制推广链接</button>
+      </div>
+
+      <div class="list-box">
+        <h3>推广明细</h3>
+        <div class="list-item">
+          <div class="li-avatar"><svg class="ico-svg"><use href="#i-user"/></svg></div>
+          <div class="li-info">
+            <div class="li-name">用户 138****5678</div>
+            <div class="li-sub">年卡 ¥99 · 佣金 30%</div>
+          </div>
+          <div class="li-money">¥29.70</div>
+          <span class="li-status done">已结算</span>
+        </div>
+        <div class="list-item">
+          <div class="li-avatar"><svg class="ico-svg"><use href="#i-user"/></svg></div>
+          <div class="li-info">
+            <div class="li-name">用户 159****1234</div>
+            <div class="li-sub">半年卡 ¥59 · 佣金 20%</div>
+          </div>
+          <div class="li-money">¥11.80</div>
+          <span class="li-status pending">待结算</span>
+        </div>
+      </div>
+
+      <div class="invite-box">
+        <div class="inv-title"><svg class="ico-svg"><use href="#i-wallet"/></svg> 提现</div>
+        <button class="inv-btn" style="background:var(--warn);" onclick="openWithdraw()">申请提现</button>
+      </div>
+
+      <div class="rule-box">
+        <h3>分销规则</h3>
+        <ul>
+          <li>举例：受邀人开通本站会员，您将获得最高 100×50% = 50 元返佣。</li>
+          <li>佣金比例：普通用户 20%；会员用户 30%。</li>
+          <li>流量主可申请更高返佣比例，最高 50%，请与客服联系。</li>
+          <li>通过您的推广链接注册本站，并开通会员后，您将获得佣金。</li>
+          <li>可提现金额申请提现通常 12 小时内到账，请耐心等待。</li>
+          <li>当佣金达到 10 元后即可申请提现。</li>
+          <li>温馨提示：注册小号自己推荐自己的行为可能被认定为作弊，将不会获得佣金，还请谅解。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ 意见反馈页 ============ -->
+    <section class="pg" id="feedback">
+      <div class="appbar appbar-center">
+        <div class="side"><div class="back" onclick="go('me')"><svg class="ico-svg"><use href="#i-chevron-left"/></svg></div></div>
+        <div class="title">意见反馈</div>
+        <div class="side"><div class="icon-btn" onclick="toast('反馈历史')"><svg class="ico-svg"><use href="#i-more"/></svg></div></div>
+      </div>
+
+      <div class="fb-hero">
+        <div class="fb-title"><svg class="ico-svg"><use href="#i-feedback"/></svg> 做用户有用的短视频下载工具</div>
+        <p>您在使用过程中碰到的任何问题都可以向我们反馈（包括功能新增、功能使用过程中碰到的问题、以及您对软件的一些优化想法等），我们会在收到反馈的第一时间协调处理。</p>
+        <span class="fb-slogan">听人劝，吃饱饭</span>
+      </div>
+
+      <div class="fb-type-row">
+        <div class="fb-type on" onclick="selectFbType(this)">功能新增</div>
+        <div class="fb-type" onclick="selectFbType(this)">问题反馈</div>
+        <div class="fb-type" onclick="selectFbType(this)">优化建议</div>
+      </div>
+
+      <div class="fb-field">
+        <label>反馈内容</label>
+        <textarea placeholder="请详细描述您的想法、问题或建议…"></textarea>
+      </div>
+
+      <div class="fb-upload">
+        <label>上传截图（选填，最多 3 张）</label>
+        <div class="upload-grid" id="upload-grid">
+          <div class="upload-add" onclick="document.getElementById('file-input').click()">
+            <svg class="ico-svg"><use href="#i-photo"/></svg>
+            <span>添加截图</span>
+          </div>
+        </div>
+        <input type="file" id="file-input" accept="image/*" multiple style="display:none;" onchange="handleUpload(this)">
+      </div>
+
+      <div class="fb-field">
+        <label>邮箱（选填）</label>
+        <input type="email" placeholder="请输入邮箱，便于我们回复您">
+      </div>
+
+      <button class="cta" onclick="submitFeedback()">提交反馈</button>
+    </section>
+
+  </div>
+
+  <div id="toast"></div>
+  <div class="quota-mask" id="quotaMask" onclick="if(event.target===this)closeQuotaDialog()">
+    <div class="quota-dialog" onclick="event.stopPropagation()">
+      <span class="qd-tag" id="quotaDialogTag">次数提醒</span>
+      <h3 id="quotaDialogTitle">次数快用完了</h3>
+      <p id="quotaDialogDesc">还剩 2 次，可开通会员无限用，或看广告再领 1 次</p>
+      <div class="qd-acts">
+        <div class="qd-row">
+          <button type="button" class="vip" onclick="closeQuotaDialog();go('vip')">开通会员</button>
+          <button type="button" class="ad" onclick="closeQuotaDialog();toast('看完广告后 +1 次')">看广告领 1 次</button>
+        </div>
+        <button type="button" class="later" onclick="closeQuotaDialog()">稍后再说</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 下载前：次数用完 → 看广告 / 开通 -->
+  <div class="quota-mask" id="adGateMask" onclick="if(event.target===this)closeAdGate()">
+    <div class="quota-dialog" onclick="event.stopPropagation()">
+      <span class="qd-tag">下载提示</span>
+      <h3>次数已用完</h3>
+      <p>看广告可再下 1 次；开通会员后免广告、可加速。</p>
+      <div class="qd-acts">
+        <div class="qd-row">
+          <button type="button" class="ad" onclick="watchAdThenDownload()">看广告下载</button>
+          <button type="button" class="vip" onclick="closeAdGate();go('vip')">开通免广告</button>
+        </div>
+        <button type="button" class="later" onclick="closeAdGate()">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 看完广告并下载后：一次「开通免广告」引导 -->
+  <div class="quota-mask" id="noAdGuideMask" onclick="if(event.target===this)closeNoAdGuide()">
+    <div class="quota-dialog" onclick="event.stopPropagation()">
+      <span class="qd-tag">下载完成</span>
+      <h3>开通会员，下次免广告</h3>
+      <p>刚才已通过广告完成下载。开通后无限解析、免看广告，还可加速下载。</p>
+      <div class="qd-acts">
+        <div class="qd-row">
+          <button type="button" class="vip" onclick="closeNoAdGuide();go('vip')">开通免广告</button>
+          <button type="button" class="ad" onclick="closeNoAdGuide()">知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 轮播详情：点击居中弹出（非底部抽屉） -->
+  <div class="quota-mask" id="carouselDetailMask">
+    <div class="carousel-pop" onclick="event.stopPropagation()">
+      <button type="button" class="cd-x" onclick="closeCarouselDetail()" aria-label="关闭">×</button>
+      <div class="cd-cover s1" id="cdCover">
+        <span class="tag" id="cdTag">活动</span>
+        <h3 id="cdTitle">标题</h3>
+      </div>
+      <div class="cd-pad">
+        <p class="cd-body" id="cdBody">详情</p>
+        <div class="cd-acts">
+          <div class="qd-row" id="cdActionRow">
+            <button type="button" class="go" id="cdAction" onclick="runCarouselAction()">去看看</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 打开小程序确认 -->
+  <div class="quota-mask" id="mpOpenMask" onclick="if(event.target===this)closeMpUse()">
+    <div class="quota-dialog" onclick="event.stopPropagation()">
+      <span class="qd-tag">微信小程序</span>
+      <h3 id="mpOpenTitle">通过小程序使用</h3>
+      <p id="mpOpenDesc">将打开微信小程序继续操作。若未跳转，请手动打开「极速熊猫」小程序。</p>
+      <div class="qd-acts">
+        <div class="qd-row">
+          <button type="button" class="mp" onclick="confirmOpenMp()">打开小程序</button>
+          <button type="button" class="ad" onclick="closeMpUse()">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 提现 Bottom Sheet -->
+  <div class="sheet-mask" id="sheet-mask" onclick="closeWithdraw()"></div>
+  <div class="sheet" id="withdraw-sheet">
+    <div class="sheet-handle"></div>
+
+    <!-- 未配置收款方式 -->
+    <div id="sheet-setup">
+      <h3>申请提现</h3>
+      <div class="sheet-warn">
+        <svg class="ico-svg"><use href="#i-info"/></svg>
+        提现前请先配置收款方式（支付宝账号或微信收款码）。<br>注意：设置完成后将无法修改。
+      </div>
+      <div class="pay-option" onclick="selectPay(this,'alipay')">
+        <div class="po-icon po-alipay"><svg class="ico-svg"><use href="#i-alipay"/></svg></div>
+        <div class="po-info"><b>支付宝</b><span>填写支付宝账号</span></div>
+        <div class="po-radio"></div>
+      </div>
+      <div class="pay-option" onclick="selectPay(this,'wechat')">
+        <div class="po-icon po-wechat"><svg class="ico-svg"><use href="#i-wechat"/></svg></div>
+        <div class="po-info"><b>微信</b><span>上传收款码</span></div>
+        <div class="po-radio"></div>
+      </div>
+      <div class="field" id="pay-field" style="display:none;">
+        <label id="pay-field-label">支付宝账号</label>
+        <input type="text" id="pay-account" placeholder="请输入支付宝账号">
+        <div class="f-hint">设置完成后将无法修改，请仔细核对</div>
+      </div>
+      <button class="cta fast" onclick="savePay()">确认配置</button>
+    </div>
+
+    <!-- 已配置，选择提现 -->
+    <div id="sheet-withdraw" style="display:none;">
+      <h3>申请提现</h3>
+      <div class="pay-option on">
+        <div class="po-icon" id="wd-icon" style="background:#e8f4ff;color:#1677ff;"><svg class="ico-svg"><use href="#i-alipay"/></svg></div>
+        <div class="po-info"><b id="wd-name">支付宝</b><span id="wd-account">138****5678</span></div>
+        <div class="po-radio" style="border-color:var(--accent);"><div style="width:10px;height:10px;border-radius:50%;background:var(--accent);"></div></div>
+      </div>
+      <div class="field">
+        <label>提现金额</label>
+        <input type="number" id="wd-amount" placeholder="输入提现金额（满 10 元可提）">
+        <div class="f-hint">可提现余额：¥0.00 · 满 10 元可申请</div>
+      </div>
+      <button class="cta fast" onclick="confirmWithdraw()">确认提现</button>
+      <span class="link" onclick="closeWithdraw()">取消</span>
+    </div>
+  </div>
+
+  <!-- 应用内外链：盖住内容区与底栏，返回后继续用 App -->
+  <div class="wb-overlay" id="wbOverlay" aria-hidden="true">
+    <div class="wb-chrome">
+      <button type="button" class="wb-back" onclick="closeInAppWeb()" title="返回">
+        <svg class="ico-svg"><use href="#i-chevron-left"/></svg>
+      </button>
+      <div class="wb-meta">
+        <div class="wb-title" id="wbTitle">页面标题</div>
+        <div class="wb-url" id="wbUrl">https://www.dcyzq.com/</div>
+      </div>
+      <button type="button" class="wb-act" onclick="refreshInAppWeb()" title="刷新">
+        <svg class="ico-svg"><use href="#i-refresh"/></svg>
+      </button>
+    </div>
+    <div class="wb-body" id="wbBody"></div>
+    <div class="wb-foot">
+      <div class="hint">外链在应用内打开 · 点返回继续用 App</div>
+      <button type="button" class="ext" onclick="toast('备选：也可跳系统浏览器（接入时再定）')">
+        <svg class="ico-svg" style="width:13px;height:13px;vertical-align:-2px;margin-right:4px;"><use href="#i-external"/></svg>浏览器打开
+      </button>
+    </div>
+  </div>
+
+  <div class="tabbar">
+    <div class="tab active" onclick="go('home')"><div class="ico"><svg class="ico-svg"><use href="#i-home"/></svg></div>首页</div>
+    <div class="tab" onclick="go('downloads')"><div class="ico"><svg class="ico-svg"><use href="#i-download"/></svg></div>下载</div>
+    <div class="tab" onclick="go('me')"><div class="ico"><svg class="ico-svg"><use href="#i-user"/></svg></div>我的</div>
+  </div>
+</div>
+
+<p class="demo-note">
+  ⬆ 点轮播：屏幕中间弹出详情；第 2 张可「去小程序使用」<br>
+  设置：账号配置（设置密码）、隐私/协议、清缓存、版本等<br>
+  满意后告诉我再接到 App
+</p>
+
+<script>
+  function go(id){
+    closeInAppWeb(true);
+    document.querySelectorAll('.pg').forEach(p=>p.classList.remove('show'));
+    document.getElementById(id).classList.add('show');
+    document.querySelector('.phone .screen').scrollTop = 0;
+    const map={home:0,downloads:1,me:2};
+    const tabIdx = map[id];
+    document.querySelectorAll('.tab').forEach((t,i)=>{
+      t.classList.toggle('active', tabIdx!==undefined && tabIdx===i);
+    });
+  }
+
+  const WEB_PAGES = {
+    vip: {
+      title: '开通会员解锁加速',
+      url: 'https://www.dcyzq.com/act/vip-boost',
+      hero: '',
+      tag: '活动',
+      h2: '开通会员解锁加速',
+      sub: '长视频多线程提速 · 无限次解析 · 免广告下载',
+      body: '<h3>活动说明</h3><p>这是外链活动页示意。正式接入后，这里加载真实网页，但仍留在 App 内浏览。</p><ul><li>无限次数解析</li><li>下载免看广告</li><li>App 多线程加速</li></ul><p>点下方按钮可跳回会员页；点左上角返回则回到刚才所在页面。</p>',
+      cta: '去开通会员',
+      ctaGo: 'vip'
+    },
+    gift: {
+      title: '新用户赠送解析次数',
+      url: 'https://www.dcyzq.com/act/new-user',
+      hero: 'warm',
+      tag: '福利',
+      h2: '新用户赠送解析次数',
+      sub: '用完还可每日领取 · 任务中心看广告',
+      body: '<h3>怎么领</h3><p>注册即送次数；用完后可到小程序任务中心看广告再领。</p><ul><li>普通下载按次消耗</li><li>会员不限次数</li><li>看广告再领 1 次</li></ul>',
+      cta: '返回首页试试',
+      ctaGo: 'home'
+    },
+    platforms: {
+      title: '多平台一键提取',
+      url: 'https://www.dcyzq.com/guide/platforms',
+      hero: 'cool',
+      tag: '支持',
+      h2: '多平台一键提取',
+      sub: '抖音 / 快手 / B站 / 小红书 / 视频号',
+      body: '<h3>使用方式</h3><p>复制各平台分享链接，回到 App 粘贴即可解析下载。外链说明页也会用同一套「应用内打开」。</p>',
+      cta: '去粘贴解析',
+      ctaGo: 'home'
+    },
+    site: {
+      title: '极速熊猫官网',
+      url: 'https://www.dcyzq.com/parse/',
+      hero: '',
+      tag: '官网',
+      h2: '极速熊猫 · 官方网站',
+      sub: '解析下载 · 会员权益 · 帮助说明',
+      body: '<h3>应用内浏览</h3><p>官网、协议、活动页等 http 外链，默认都在 App 内打开，不强制跳到系统浏览器。</p><p>需要时再提供「浏览器打开」作为备选。</p>',
+      cta: '知道了',
+      ctaGo: ''
+    }
+  };
+  let wbFromPage = 'home';
+  let wbCurrentKey = 'site';
+
+  let carouselAction = { link: 'none' };
+  let pendingMpPath = 'pages/tasks/tasks';
+  let pendingMpName = '任务中心';
+
+  function currentCarouselSlide(){
+    const track = document.getElementById('homeCarouselTrack');
+    if(!track) return null;
+    const slides = track.querySelectorAll('.slide');
+    const idx = Math.max(0, Math.min(slides.length - 1, window.__carouselIndex || 0));
+    return slides[idx] || null;
+  }
+
+  function openCarouselDetail(e){
+    if(e && e.target && e.target.closest('.dots')) return;
+    const slide = currentCarouselSlide();
+    if(!slide) return;
+    const link = slide.dataset.link || 'none';
+    const title = slide.dataset.title || '详情';
+    const sub = slide.dataset.sub || '';
+    const detail = slide.dataset.detail || sub;
+    const tag = (slide.querySelector('.tag') || {}).textContent || '活动';
+    const cover = document.getElementById('cdCover');
+    cover.className = 'cd-cover ' + (slide.classList.contains('s2') ? 's2' : slide.classList.contains('s3') ? 's3' : 's1');
+    document.getElementById('cdTag').textContent = tag;
+    document.getElementById('cdTitle').textContent = title;
+    document.getElementById('cdBody').textContent = detail;
+    const btn = document.getElementById('cdAction');
+    const row = document.getElementById('cdActionRow');
+    carouselAction = {
+      link,
+      web: slide.dataset.web || '',
+      route: slide.dataset.route || '',
+      mpPath: slide.dataset.mpPath || 'pages/index/index',
+      title
+    };
+    if(link === 'mp'){
+      btn.textContent = '去小程序使用';
+      row.style.display = '';
+    }else if(link === 'url' || link === 'route'){
+      btn.textContent = '去看看';
+      row.style.display = '';
+    }else{
+      row.style.display = 'none';
+    }
+    document.getElementById('carouselDetailMask').classList.add('show');
+  }
+
+  function closeCarouselDetail(){
+    document.getElementById('carouselDetailMask').classList.remove('show');
+  }
+
+  function runCarouselAction(){
+    const a = carouselAction || {};
+    closeCarouselDetail();
+    if(a.link === 'mp'){
+      openMpUse(a.mpPath, a.title || '小程序');
+      return;
+    }
+    if(a.link === 'url'){
+      openInAppWeb(a.web || 'site');
+      return;
+    }
+    if(a.link === 'route' && a.route){
+      go(a.route);
+      toast('已进入应用内页面');
+      return;
+    }
+  }
+
+  function openMpUse(path, name){
+    pendingMpPath = path || 'pages/tasks/tasks';
+    pendingMpName = name || '小程序';
+    document.getElementById('mpOpenTitle').textContent = '打开「'+pendingMpName+'」';
+    document.getElementById('mpOpenDesc').textContent =
+      '将跳转微信小程序继续使用（路径：'+pendingMpPath+'）。若未自动打开，请手动进入「极速熊猫」小程序。';
+    document.getElementById('mpOpenMask').classList.add('show');
+  }
+
+  function closeMpUse(){
+    document.getElementById('mpOpenMask').classList.remove('show');
+  }
+
+  function confirmOpenMp(){
+    closeMpUse();
+    toast('正在打开微信小程序…');
+    setTimeout(()=>toast('已唤起小程序（设计稿示意）'),600);
+  }
+
+  function openInAppWeb(key){
+    const conf = WEB_PAGES[key] || WEB_PAGES.site;
+    wbCurrentKey = key;
+    const shown = document.querySelector('.pg.show');
+    if(shown) wbFromPage = shown.id;
+    document.getElementById('wbTitle').textContent = conf.title;
+    document.getElementById('wbUrl').textContent = conf.url;
+    const heroClass = conf.hero ? ('wb-hero ' + conf.hero) : 'wb-hero';
+    const cta = conf.ctaGo
+      ? '<button type="button" class="wb-cta" onclick="closeInAppWeb();go(\''+conf.ctaGo+'\')">'+conf.cta+'</button>'
+      : '<button type="button" class="wb-cta" onclick="closeInAppWeb()">'+conf.cta+'</button>';
+    document.getElementById('wbBody').innerHTML =
+      '<div class="wb-page">' +
+        '<div class="'+heroClass+'"><span class="tag">'+conf.tag+'</span><h2>'+conf.h2+'</h2><p>'+conf.sub+'</p></div>' +
+        '<div class="wb-content">'+conf.body+'</div>' +
+        cta +
+      '</div>';
+    document.getElementById('wbOverlay').classList.add('show');
+    document.getElementById('wbOverlay').setAttribute('aria-hidden','false');
+    document.querySelector('.phone').classList.add('wb-open');
+  }
+
+  function closeInAppWeb(silent){
+    const ov = document.getElementById('wbOverlay');
+    if(!ov) return;
+    ov.classList.remove('show');
+    ov.setAttribute('aria-hidden','true');
+    document.querySelector('.phone').classList.remove('wb-open');
+    if(!silent) toast('已返回 App');
+  }
+
+  function refreshInAppWeb(){
+    openInAppWeb(wbCurrentKey);
+    toast('已刷新');
+  }
+  function selectPlan(el){
+    document.querySelectorAll('.plan').forEach(p=>p.classList.remove('on'));
+    el.classList.add('on');
+  }
+  let toastTimer;
+  function toast(msg){
+    const t=document.getElementById('toast');
+    t.textContent=msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(()=>t.classList.remove('show'),1800);
+  }
+  let demoQuota=2;
+  let noAdGuideShown=false;
+  function closeQuotaDialog(){
+    document.getElementById('quotaMask').classList.remove('show');
+  }
+  function closeAdGate(){
+    document.getElementById('adGateMask').classList.remove('show');
+  }
+  function closeNoAdGuide(){
+    document.getElementById('noAdGuideMask').classList.remove('show');
+  }
+  function openQuotaDialog(num){
+    const mask=document.getElementById('quotaMask');
+    const tag=document.getElementById('quotaDialogTag');
+    const title=document.getElementById('quotaDialogTitle');
+    const desc=document.getElementById('quotaDialogDesc');
+    if(num<=0){
+      tag.textContent='次数已用完';
+      title.textContent='次数已用完';
+      desc.textContent='开通会员可无限解析，或看广告再领 1 次继续用';
+    }else{
+      tag.textContent='次数提醒';
+      title.textContent='次数快用完了';
+      desc.textContent='还剩 '+num+' 次，可开通会员无限用，或看广告再领 1 次';
+    }
+    mask.classList.add('show');
+  }
+  function syncPvQuota(num){
+    const bar=document.getElementById('pvQuota');
+    const nEl=document.getElementById('pvQuotaNum');
+    if(!bar||!nEl) return;
+    nEl.textContent=String(num);
+    bar.classList.remove('warn','danger');
+    if(num<=0) bar.classList.add('danger');
+    else if(num<=2) bar.classList.add('warn');
+  }
+  function setQuotaDemo(n, opts){
+    const silent=opts&&opts.silent;
+    const num=Math.max(0, Number(n)||0);
+    demoQuota=num;
+    const left=document.getElementById('quotaLeft');
+    const dots=document.getElementById('quotaDots');
+    const maxDots=5;
+    left.classList.remove('warn','danger');
+    if(num<=0) left.classList.add('danger');
+    else if(num<=2) left.classList.add('warn');
+    if(dots){
+      const filled=Math.min(maxDots, num);
+      dots.title='剩余 '+num+' 次';
+      dots.innerHTML=Array.from({length:maxDots},(_,i)=>
+        '<i'+(i<filled?' class="on"':'')+'></i>'
+      ).join('');
+    }
+    syncPvQuota(num);
+    document.querySelectorAll('.quota-demo button').forEach(b=>{
+      b.classList.toggle('on', Number(b.dataset.q)===num);
+    });
+    // 轻提示只在首页演示；解析预览把开通推到真正下载时
+    if(silent){ closeQuotaDialog(); return; }
+    const onHome=document.getElementById('home').classList.contains('show');
+    if(onHome && num<=2) openQuotaDialog(num);
+    else closeQuotaDialog();
+  }
+  function previewNormalDownload(){
+    if(demoQuota<=0){
+      document.getElementById('adGateMask').classList.add('show');
+      return;
+    }
+    setQuotaDemo(demoQuota-1,{silent:true});
+    go('downloads');
+    toast('已开始普通下载');
+  }
+  function previewFastDownload(){
+    // 未开通：加速=付费入口；已开通设计稿用 toast 示意
+    go('vip');
+    toast('加速需开通会员');
+  }
+  function watchAdThenDownload(){
+    closeAdGate();
+    toast('广告播放完成 · +1 次');
+    setQuotaDemo(Math.max(demoQuota,0)+1,{silent:true});
+    setTimeout(()=>{
+      setQuotaDemo(Math.max(demoQuota-1,0),{silent:true});
+      go('downloads');
+      toast('已开始下载');
+      if(!noAdGuideShown){
+        noAdGuideShown=true;
+        setTimeout(()=>document.getElementById('noAdGuideMask').classList.add('show'),600);
+      }
+    },500);
+  }
+  function seg(el){
+    el.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('on'));
+    el.classList.add('on');
+    toast('切换到「'+el.textContent+'」');
+  }
+  function clip(text){
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(()=>toast('已复制：'+text));
+    }else{
+      const ta=document.createElement('textarea');
+      ta.value=text;document.body.appendChild(ta);ta.select();
+      document.execCommand('copy');document.body.removeChild(ta);
+      toast('已复制：'+text);
+    }
+  }
+  function copyTitle(){
+    clip(document.getElementById('pv-title').textContent.trim());
+  }
+  function copyText(){
+    const t=document.getElementById('pv-title').textContent.trim();
+    const a=document.getElementById('pv-author').textContent.trim();
+    const d=document.getElementById('pv-duration').textContent.trim();
+    const s=document.getElementById('pv-source').textContent.trim();
+    clip(t+' · 作者：'+a+' · 时长：'+d+' · 来源：'+s);
+  }
+  function shareTip(){
+    toast('复制视频链接（示例）');
+  }
+  // ===== 提现流程 =====
+  let payConfigured = false;   // 是否已配置收款方式
+  let payType = '';             // 'alipay' | 'wechat'
+  let payAccount = '';
+  function openWithdraw(){
+    if(payConfigured){
+      document.getElementById('sheet-setup').style.display = 'none';
+      document.getElementById('sheet-withdraw').style.display = 'block';
+    }else{
+      document.getElementById('sheet-setup').style.display = 'block';
+      document.getElementById('sheet-withdraw').style.display = 'none';
+    }
+    document.getElementById('sheet-mask').classList.add('show');
+    document.getElementById('withdraw-sheet').classList.add('show');
+  }
+  function closeWithdraw(){
+    document.getElementById('sheet-mask').classList.remove('show');
+    document.getElementById('withdraw-sheet').classList.remove('show');
+  }
+  function selectPay(el, type){
+    document.querySelectorAll('#sheet-setup .pay-option').forEach(p=>p.classList.remove('on'));
+    el.classList.add('on');
+    payType = type;
+    const field = document.getElementById('pay-field');
+    const label = document.getElementById('pay-field-label');
+    const input = document.getElementById('pay-account');
+    field.style.display = 'block';
+    if(type === 'alipay'){
+      label.textContent = '支付宝账号';
+      input.placeholder = '请输入支付宝账号';
+    }else{
+      label.textContent = '微信收款码（微信号）';
+      input.placeholder = '请输入微信号 / 上传收款码';
+    }
+  }
+  function savePay(){
+    const input = document.getElementById('pay-account');
+    if(!input.value.trim()){
+      toast('请先填写收款信息');
+      return;
+    }
+    payAccount = input.value.trim();
+    payConfigured = true;
+    closeWithdraw();
+    toast('收款方式配置成功，将无法修改');
+  }
+  function confirmWithdraw(){
+    const amount = document.getElementById('wd-amount').value;
+    if(!amount || parseFloat(amount) < 10){
+      toast('提现金额需满 10 元');
+      return;
+    }
+    closeWithdraw();
+    toast('提现申请已提交，预计 12 小时内到账');
+  }
+  function selectFbType(el){
+    document.querySelectorAll('.fb-type').forEach(t=>t.classList.remove('on'));
+    el.classList.add('on');
+  }
+  let pwdCodeTimer = null;
+  function sendPwdCode(btn){
+    if(btn.disabled) return;
+    let left = 60;
+    btn.disabled = true;
+    btn.textContent = left + 's';
+    toast('验证码已发送');
+    clearInterval(pwdCodeTimer);
+    pwdCodeTimer = setInterval(()=>{
+      left--;
+      if(left <= 0){
+        clearInterval(pwdCodeTimer);
+        btn.disabled = false;
+        btn.textContent = '获取验证码';
+      }else{
+        btn.textContent = left + 's';
+      }
+    }, 1000);
+  }
+  function savePassword(){
+    const code = (document.getElementById('pwd-code').value || '').trim();
+    const p1 = document.getElementById('pwd-new').value || '';
+    const p2 = document.getElementById('pwd-new2').value || '';
+    if(!code){ toast('请输入验证码'); return; }
+    if(p1.length < 6){ toast('密码至少 6 位'); return; }
+    if(p1 !== p2){ toast('两次密码不一致'); return; }
+    document.getElementById('pwd-status').textContent = '已设置';
+    document.getElementById('pwd-code').value = '';
+    document.getElementById('pwd-new').value = '';
+    document.getElementById('pwd-new2').value = '';
+    toast('密码已设置');
+    go('settings');
+  }
+  function submitFeedback(){
+    const text = document.querySelector('#feedback textarea').value;
+    if(!text.trim()){
+      toast('请先填写反馈内容');
+      return;
+    }
+    toast('反馈已提交，感谢您的建议');
+    document.querySelector('#feedback textarea').value = '';
+    go('me');
+  }
+  function handleUpload(input){
+    const files = Array.from(input.files);
+    const grid = document.getElementById('upload-grid');
+    let count = grid.querySelectorAll('.upload-item').length;
+    files.forEach(file=>{
+      if(count >= 3){ toast('最多上传 3 张截图'); return; }
+      const reader = new FileReader();
+      reader.onload = function(e){
+        const item = document.createElement('div');
+        item.className = 'upload-item';
+        item.innerHTML = '<img src="'+e.target.result+'">' +
+          '<span class="upload-del" onclick="this.parentElement.remove()">×</span>';
+        grid.insertBefore(item, grid.querySelector('.upload-add'));
+        count++;
+      };
+      reader.readAsDataURL(file);
+    });
+    input.value = '';
+  }
+
+  (function initHomeCarousel(){
+    const track = document.getElementById('homeCarouselTrack');
+    const dots = document.querySelectorAll('#homeCarouselDots i');
+    if (!track || !dots.length) return;
+    let i = 0;
+    const n = dots.length;
+    window.__carouselIndex = 0;
+    function goTo(next){
+      i = (next + n) % n;
+      window.__carouselIndex = i;
+      track.style.transform = 'translateX(' + (-i * 33.333) + '%)';
+      dots.forEach((d, idx) => d.classList.toggle('on', idx === i));
+    }
+    setInterval(() => goTo(i + 1), 3200);
+  })();
+</script>
+
+</body>
+</html>

@@ -1,13 +1,16 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:video_player/video_player.dart';
-import 'dart:io';
 
 import 'api.dart';
 import 'cover_cache.dart';
 import 'store.dart';
+import 'in_app_web_page.dart';
 import 'teleprompter_script_page.dart';
 import 'teleprompter_shoot_page.dart';
 import 'tools_local.dart';
@@ -57,7 +60,204 @@ class _AppShellState extends State<AppShell> {
     }
     if (store.noticePrompt != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showNoticeDialog());
+      return;
     }
+    if (store.adGatePrompt) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showAdGateDialog());
+      return;
+    }
+    if (store.noAdGuidePrompt) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _showNoAdGuideDialog());
+    }
+  }
+
+  Future<void> _showAdGateDialog() async {
+    if (!mounted || _dialogOpen || !store.adGatePrompt) return;
+    _dialogOpen = true;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          titlePadding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+          contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: warnSoft,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text('下载提示',
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: warn)),
+              ),
+              const SizedBox(height: 10),
+              const Text('次数已用完',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          content: const Text(
+            '看广告可再下 1 次；开通会员后免广告、可加速。',
+            style: TextStyle(fontSize: 13, color: ink2, height: 1.55),
+          ),
+          actions: [
+            Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          store.watchAdThenDownload();
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFF2F3F5),
+                          foregroundColor: ink,
+                          minimumSize: const Size(0, 44),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: const Text('看广告下载',
+                            style: TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          store.openVipFromAdGate();
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: accent,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 44),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: const Text('开通免广告',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ],
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    store.dismissAdGate();
+                  },
+                  child: const Text('取消',
+                      style: TextStyle(color: ink2, fontSize: 13)),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+    if (store.adGatePrompt) store.dismissAdGate();
+    _dialogOpen = false;
+    if (mounted) _onStore();
+  }
+
+  Future<void> _showNoAdGuideDialog() async {
+    if (!mounted || _dialogOpen || !store.noAdGuidePrompt) return;
+    _dialogOpen = true;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          titlePadding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+          contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: warnSoft,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text('下载完成',
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: warn)),
+              ),
+              const SizedBox(height: 10),
+              const Text('开通会员，下次免广告',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          content: const Text(
+            '刚才已通过广告完成下载。开通后无限解析、免看广告，还可加速下载。',
+            style: TextStyle(fontSize: 13, color: ink2, height: 1.55),
+          ),
+          actions: [
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      store.dismissNoAdGuide();
+                      store.go('vip');
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: accent,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: const Text('开通免广告',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      store.dismissNoAdGuide();
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFF2F3F5),
+                      foregroundColor: ink,
+                      minimumSize: const Size(0, 44),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: const Text('知道了',
+                        style: TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+    if (store.noAdGuidePrompt) store.dismissNoAdGuide();
+    _dialogOpen = false;
   }
 
   Future<void> _showUpdateDialog() async {
@@ -230,6 +430,9 @@ class _AppShellState extends State<AppShell> {
       'player' => PlayerPage(store: store),
       'downloads' => DownloadsPage(store: store),
       'me' => MePage(store: store),
+      'settings' => SettingsPage(store: store),
+      'set-password' => SetPasswordPage(store: store),
+      'bind-email' => BindEmailPage(store: store),
       'vip' => VipPage(store: store),
       'member' => MemberPage(store: store),
       'affiliate' => AffiliatePage(store: store),
@@ -240,6 +443,8 @@ class _AppShellState extends State<AppShell> {
       'tool' => ToolWorkPage(store: store),
       'teleprompter' => TeleprompterScriptPage(store: store),
       'teleprompter_shoot' => TeleprompterShootPage(store: store),
+      'messages' => MessagesPage(store: store),
+      'webview' => InAppWebPage(store: store),
       _ => HomePage(store: store),
     };
     return PopScope(
@@ -266,7 +471,8 @@ class _AppShellState extends State<AppShell> {
                     ),
                   ),
                   if (store.route != 'login' &&
-                      store.route != 'teleprompter_shoot')
+                      store.route != 'teleprompter_shoot' &&
+                      store.route != 'webview')
                     TabBarX(store: store),
                 ],
               ),
@@ -675,11 +881,12 @@ class LoginPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tab = store.authTab;
-    final title = switch (tab) {
-      'register' => '注册账号',
-      'reset' => '找回密码',
-      _ => '密码登录',
-    };
+    final isReset = tab == 'reset';
+    final isCode = tab == 'code';
+    final isPassword = tab == 'password';
+    final title = isReset
+        ? '找回密码'
+        : (isCode ? '验证码登录' : '密码登录');
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -697,14 +904,17 @@ class LoginPage extends StatelessWidget {
             child:
                 Text(title, style: const TextStyle(color: ink2, fontSize: 13))),
         const SizedBox(height: 18),
-        if (tab != 'reset')
+        if (!isReset)
           Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
                 color: bg, borderRadius: BorderRadius.circular(14)),
             child: Row(
               children: [
-                for (final item in [('login', '登录'), ('register', '注册')])
+                for (final item in [
+                  ('code', '验证码登录'),
+                  ('password', '密码登录'),
+                ])
                   Expanded(
                     child: GestureDetector(
                       onTap: () => store.setAuthTab(item.$1),
@@ -731,13 +941,20 @@ class LoginPage extends StatelessWidget {
               ],
             ),
           ),
-        if (tab != 'reset') const SizedBox(height: 18),
-        Field(
-            label: '手机号',
-            value: store.phone,
-            hint: '请输入手机号',
-            onChanged: (v) => store.phone = v),
-        if (tab != 'login')
+        if (!isReset) const SizedBox(height: 18),
+        if (isCode)
+          Field(
+              label: '手机号',
+              value: store.phone,
+              hint: '请输入手机号',
+              onChanged: (v) => store.phone = v),
+        if (isPassword || isReset)
+          Field(
+              label: isReset ? '手机号或邮箱' : '邮箱或手机号',
+              value: store.phone,
+              hint: isReset ? '可用绑定邮箱找回密码' : '请输入邮箱或手机号',
+              onChanged: (v) => store.phone = v),
+        if (isCode || isReset)
           Field(
             label: '验证码',
             value: store.code,
@@ -745,59 +962,139 @@ class LoginPage extends StatelessWidget {
             onChanged: (v) => store.code = v,
             suffix: _CodeButton(store: store),
           ),
-        Field(
-          label: tab == 'reset' ? '新密码' : '密码',
-          value: store.password,
-          hint: '至少 6 位',
-          obscureText: true,
-          onChanged: (v) => store.password = v,
-        ),
-        if (tab != 'login')
+        if (isPassword)
+          Field(
+            label: '密码',
+            value: store.password,
+            hint: '至少 6 位',
+            obscureText: !store.showPassword,
+            onChanged: (v) => store.password = v,
+            suffix: IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: store.toggleShowPassword,
+              icon: Icon(
+                store.showPassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 20,
+                color: ink2,
+              ),
+            ),
+          ),
+        if (isReset) ...[
+          Field(
+            label: '新密码',
+            value: store.password,
+            hint: '至少 6 位',
+            obscureText: !store.showPassword,
+            onChanged: (v) => store.password = v,
+            suffix: IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: store.toggleShowPassword,
+              icon: Icon(
+                store.showPassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 20,
+                color: ink2,
+              ),
+            ),
+          ),
           Field(
             label: '确认密码',
             value: store.password2,
             hint: '再次输入密码',
-            obscureText: true,
+            obscureText: !store.showPassword,
             onChanged: (v) => store.password2 = v,
           ),
-        if (tab == 'register')
+        ],
+        if (isCode)
           Field(
               label: '邀请码（选填）',
               value: store.inviteInput,
               hint: '填写有效邀请码可领 1 日会员',
               onChanged: (v) => store.inviteInput = v),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
+        _LegalAgreeRow(store: store),
+        const SizedBox(height: 12),
         Cta(
           text: store.busy
               ? '请稍候…'
-              : switch (tab) {
-                  'register' => '注册并登录',
-                  'reset' => '重置密码并登录',
-                  _ => '登录',
-                },
+              : (isReset ? '重置密码并登录' : '登录'),
           color: accent,
           onTap: store.busy
               ? () {}
-              : switch (tab) {
-                  'register' => store.register,
-                  'reset' => store.resetPassword,
-                  _ => store.login,
-                },
+              : (isReset
+                  ? store.resetPassword
+                  : isCode
+                      ? store.loginByCode
+                      : store.loginByPassword),
         ),
-        if (tab == 'login')
+        const SizedBox(height: 4),
+        if (!isReset)
           Center(
             child: TextButton(
               onPressed: () => store.setAuthTab('reset'),
-              child: const Text('找回密码', style: TextStyle(color: ink2)),
+              child: const Text('忘记密码', style: TextStyle(color: ink2)),
             ),
           ),
-        if (tab == 'reset')
+        if (isReset)
           Center(
             child: TextButton(
-              onPressed: () => store.setAuthTab('login'),
+              onPressed: () => store.setAuthTab('code'),
               child: const Text('返回登录', style: TextStyle(color: ink2)),
             ),
           ),
+      ],
+    );
+  }
+}
+
+class _LegalAgreeRow extends StatelessWidget {
+  const _LegalAgreeRow({required this.store});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 24,
+          height: 24,
+          child: Checkbox(
+            value: store.agreeLegal,
+            activeColor: accent,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+            onChanged: (_) => store.toggleAgreeLegal(),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              GestureDetector(
+                onTap: store.toggleAgreeLegal,
+                child: const Text('我已阅读并同意',
+                    style: TextStyle(fontSize: 12, color: ink2, height: 1.5)),
+              ),
+              GestureDetector(
+                onTap: () => store.openDoc('legal.agreement', '用户服务协议'),
+                child: const Text('《用户服务协议》',
+                    style: TextStyle(fontSize: 12, color: accent, height: 1.5)),
+              ),
+              const Text('与',
+                  style: TextStyle(fontSize: 12, color: ink2, height: 1.5)),
+              GestureDetector(
+                onTap: () => store.openDoc('legal.privacy', '隐私政策'),
+                child: const Text('《隐私政策》',
+                    style: TextStyle(fontSize: 12, color: accent, height: 1.5)),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -939,219 +1236,134 @@ class HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final platforms = store
-        .t('download.platforms', '抖音/快手/B站/小红书/视频号/更多')
-        .split(RegExp(r'[/、,]'));
     final recent = store.downloads.take(2).toList();
+    final u = store.user ?? {};
+    final isVip = u['vipActive'] == true || u['isVip'] == true;
+    final hasUnread = store.noticeBannerVisible && store.notice != null;
     return PageScroll(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(
+          SizedBox(
             height: 48,
-            child: Center(
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                PandaMark(size: 30),
-                SizedBox(width: 7),
-                Text('极速',
-                    style:
-                        TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                Text('喵',
-                    style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        color: accent)),
-              ]),
-            ),
-          ),
-          if (store.noticeBannerVisible && store.notice != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Material(
-                color: warnSoft,
-                borderRadius: BorderRadius.circular(12),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: store.openNoticeDialog,
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFF3D9B8)),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          margin: const EdgeInsets.only(top: 5),
-                          decoration: const BoxDecoration(
-                            color: warn,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                store.notice!.title.isEmpty
-                                    ? '系统公告'
-                                    : store.notice!.title,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                store.notice!.bannerText,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: ink2,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 32,
-                          ),
-                          onPressed: store.dismissNoticeBanner,
-                          icon: const Icon(Icons.close, size: 18, color: ink2),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              gradient: const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xFF2B2B2B), Color(0xFF1C1C1C)]),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.14),
-                      borderRadius: BorderRadius.circular(20)),
-                  child: const Text('支持复制链接 · 自动识别',
-                      style: TextStyle(color: Colors.white, fontSize: 12)),
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PandaMark(size: 30),
+                    SizedBox(width: 7),
+                    Text('极速',
+                        style: TextStyle(
+                            fontSize: 19, fontWeight: FontWeight.w800)),
+                    Text('喵',
+                        style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: accent)),
+                  ],
                 ),
-                const SizedBox(height: 14),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(16),
-                      border:
-                          Border.all(color: Colors.white.withOpacity(0.18))),
-                  child: Row(
-                    children: [
-                      Expanded(child: _LinkField(store: store)),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                            backgroundColor: accent,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12))),
-                        onPressed: store.parseLink,
-                        child: const Text('解析'),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
+                Align(
                   alignment: Alignment.centerLeft,
-                  child: Row(
+                  child: Stack(
+                    clipBehavior: Clip.none,
                     children: [
-                      for (final name in platforms)
-                        if (name.trim().isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: GestureDetector(
-                              onTap: () => store.show('已选择：${name.trim()}'),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.1),
-                                    borderRadius: BorderRadius.circular(20)),
-                                child: Text(name.trim(),
-                                    style: TextStyle(
-                                        color: Colors.white.withOpacity(0.85),
-                                        fontSize: 11)),
-                              ),
+                      IconBtn(
+                        icon: Icons.notifications_none_rounded,
+                        onTap: () => store.go('messages'),
+                      ),
+                      if (hasUnread)
+                        Positioned(
+                          right: 8,
+                          top: 8,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: warn,
+                              shape: BoxShape.circle,
                             ),
                           ),
+                        ),
                     ],
                   ),
                 ),
               ],
             ),
           ),
+          HomeCarousel(store: store),
+          const SizedBox(height: 12),
+          _HomeParseBox(store: store),
           const Padding(
-              padding: EdgeInsets.only(top: 24, bottom: 12),
-              child: Text('选择下载模式',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-          InfoCard(
-              icon: Icons.download_outlined,
-              title: '普通下载',
-              sub: store.t('download.normal_rule', '新用户赠 5 次 · 用完后每日送 1 次'),
-              badge: '免费',
-              badgeColor: accent,
-              onTap: store.parseLink),
-          InfoCard(
-              icon: Icons.bolt,
-              iconBg: accentSoft,
-              iconColor: accent,
-              title: '加速下载',
-              sub: store.t('download.fast_desc', '多线程提速 · 极速完成'),
-              badge: 'VIP',
-              badgeColor: warn,
-              onTap: store.parseLink),
+            padding: EdgeInsets.only(top: 12, bottom: 6),
+            child: Text('下载模式',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          ),
           Row(
             children: [
-              const Expanded(
-                  child: Text('最近下载',
-                      style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w700))),
-              TextButton(
-                  onPressed: () => store.tab('downloads'),
-                  child: const Text('查看全部 ›', style: TextStyle(color: ink2))),
+              Expanded(
+                child: _ModeTile(
+                  icon: Icons.download_outlined,
+                  title: '普通下载',
+                  sub: store.t('download.normal_short', '每日送次数'),
+                  badge: '免费',
+                  badgeColor: accent,
+                  onTap: store.pasteAndParse,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ModeTile(
+                  icon: Icons.bolt,
+                  iconBg: accentSoft,
+                  iconColor: accent,
+                  title: '加速下载',
+                  sub: isVip
+                      ? store.t('download.fast_short', '会员专享')
+                      : store.t('download.fast_paywall_short', '开通会员'),
+                  badge: 'VIP',
+                  badgeColor: warn,
+                  onTap: store.openFastDownloadEntry,
+                ),
+              ),
             ],
           ),
+          Padding(
+            padding: const EdgeInsets.only(top: 14, bottom: 2),
+            child: Row(
+              children: [
+                const Expanded(
+                    child: Text('最近下载',
+                        style: TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w700))),
+                TextButton(
+                    onPressed: () => store.tab('downloads'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('全部 ›',
+                        style: TextStyle(color: ink2, fontSize: 12))),
+              ],
+            ),
+          ),
           if (recent.isEmpty)
-            const Text('还没有下载记录', style: TextStyle(color: ink2, fontSize: 13)),
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('还没有下载记录',
+                  style: TextStyle(color: ink2, fontSize: 12)),
+            ),
           for (final item in recent)
             InfoCard(
+              dense: true,
               icon: Icons.play_arrow,
               thumb: CoverThumb(
                   cacheKey: 'dl_${item['id']}',
-                  url: (item['coverUrl'] ?? '').toString()),
+                  url: (item['coverUrl'] ?? '').toString(),
+                  width: 44,
+                  height: 33),
               title: (item['title'] ?? '未命名视频').toString(),
               sub:
                   '${(item['platform'] ?? '视频')} · ${item['status'] == 'completed' ? '已完成' : '${item['progress'] ?? 0}%'}',
@@ -1173,6 +1385,1224 @@ class HomePage extends StatelessWidget {
   }
 }
 
+class HomeCarousel extends StatefulWidget {
+  const HomeCarousel({super.key, required this.store});
+  final Store store;
+
+  @override
+  State<HomeCarousel> createState() => _HomeCarouselState();
+}
+
+class _HomeCarouselState extends State<HomeCarousel> {
+  final PageController _controller = PageController();
+  int _index = 0;
+  Timer? _timer;
+
+  static const _fallbackColors = <List<Color>>[
+    [Color(0xFF2B2B2B), Color(0xFF1C1C1C), Color(0xFF245C34)],
+    [Color(0xFF3A2A1A), Color(0xFF2B2B2B), Color(0xFF8A5A22)],
+    [Color(0xFF1A2A3A), Color(0xFF1C1C1C), Color(0xFF2A5A7A)],
+  ];
+
+  List<_CarouselSlide> get _slides {
+    final remote = widget.store.homeCarousel;
+    if (remote.isNotEmpty) {
+      return [
+        for (var i = 0; i < remote.length; i++)
+          _CarouselSlide(
+            tag: (remote[i]['tag'] ?? '').toString(),
+            title: (remote[i]['title'] ?? '').toString(),
+            sub: (remote[i]['sub'] ?? '').toString(),
+            imageUrl: (remote[i]['imageUrl'] ?? '').toString(),
+            colors: _fallbackColors[i % _fallbackColors.length],
+            detail: (remote[i]['detail'] ?? '').toString(),
+            linkType: (remote[i]['linkType'] ?? 'none').toString(),
+            link: (remote[i]['link'] ?? '').toString(),
+            onTap: () => _showCarouselDetail(
+              context,
+              remote[i],
+              colors: _fallbackColors[i % _fallbackColors.length],
+            ),
+          ),
+      ];
+    }
+    final platforms = widget.store
+        .t('download.platforms', '抖音 / 快手 / B站 / 小红书 / 视频号');
+    return [
+      _CarouselSlide(
+        tag: '活动',
+        title: '开通会员解锁加速',
+        sub: '长视频多线程提速 · 无限次解析',
+        detail: '开通会员后可使用加速下载，长视频多线程提速，并享受无限次解析。',
+        imageUrl: '',
+        linkType: 'route',
+        link: 'vip',
+        colors: _fallbackColors[0],
+        onTap: () => _showCarouselDetail(
+          context,
+          {
+            'tag': '活动',
+            'title': '开通会员解锁加速',
+            'detail': '开通会员后可使用加速下载，长视频多线程提速，并享受无限次解析。',
+            'imageUrl': '',
+            'linkType': 'route',
+            'link': 'vip',
+          },
+          colors: _fallbackColors[0],
+        ),
+      ),
+      _CarouselSlide(
+        tag: '福利',
+        title: '新用户赠送解析次数',
+        sub: widget.store.t(
+            'download.normal_rule', '用完还可每日领取 · 任务中心看广告'),
+        detail: '新用户赠送解析次数，用完后还可每日领取；也可在任务中心看广告获取次数。',
+        imageUrl: '',
+        linkType: 'route',
+        link: 'member',
+        colors: _fallbackColors[1],
+        onTap: () => _showCarouselDetail(
+          context,
+          {
+            'tag': '福利',
+            'title': '新用户赠送解析次数',
+            'detail': '新用户赠送解析次数，用完后还可每日领取；也可在任务中心看广告获取次数。',
+            'imageUrl': '',
+            'linkType': 'route',
+            'link': 'member',
+          },
+          colors: _fallbackColors[1],
+        ),
+      ),
+      _CarouselSlide(
+        tag: '支持',
+        title: '多平台一键提取',
+        sub: platforms.replaceAll('/', ' / ').replaceAll('、', ' / '),
+        detail: '支持抖音、快手、B站、小红书、视频号等平台，粘贴分享链接即可提取。',
+        imageUrl: '',
+        linkType: 'none',
+        link: '',
+        colors: _fallbackColors[2],
+        onTap: () => _showCarouselDetail(
+          context,
+          {
+            'tag': '支持',
+            'title': '多平台一键提取',
+            'detail': '支持抖音、快手、B站、小红书、视频号等平台，粘贴分享链接即可提取。',
+            'imageUrl': '',
+            'linkType': 'none',
+            'link': '',
+          },
+          colors: _fallbackColors[2],
+        ),
+      ),
+    ];
+  }
+
+  Future<void> _showCarouselDetail(
+    BuildContext context,
+    Map<String, dynamic> item, {
+    required List<Color> colors,
+  }) async {
+    final title = (item['title'] ?? '').toString().trim();
+    final tag = (item['tag'] ?? '').toString().trim();
+    final detail = (item['detail'] ?? item['content'] ?? item['sub'] ?? '')
+        .toString()
+        .trim();
+    final imageUrl = (item['imageUrl'] ?? '').toString().trim();
+    final linkType = (item['linkType'] ?? 'none').toString();
+    final link = (item['link'] ?? '').toString().trim();
+    final hasAction =
+        linkType == 'mp' || (linkType != 'none' && link.isNotEmpty);
+    final actionLabel = linkType == 'mp' ? '去小程序使用' : '去看看';
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withOpacity(0.45),
+      builder: (ctx) {
+        final maxW = MediaQuery.of(ctx).size.width - 48;
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxW.clamp(0, 420)),
+            child: Material(
+              color: paper,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
+              elevation: 12,
+              shadowColor: Colors.black26,
+              child: Stack(
+                children: [
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: 118,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (imageUrl.isNotEmpty)
+                              Image.network(
+                                imageUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: colors,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: colors,
+                                  ),
+                                ),
+                              ),
+                            if (imageUrl.isNotEmpty)
+                              const DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Color(0x33000000),
+                                      Color(0x99000000),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 16, 44, 16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  if (tag.isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(0.18),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        tag,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  if (tag.isNotEmpty) const SizedBox(height: 8),
+                                  Text(
+                                    title.isEmpty ? '详情' : title,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 220),
+                              child: SingleChildScrollView(
+                                child: Text(
+                                  detail.isEmpty ? '暂无更多说明' : detail,
+                                  style: const TextStyle(
+                                      color: ink2, fontSize: 13, height: 1.7),
+                                ),
+                              ),
+                            ),
+                            if (hasAction) ...[
+                              const SizedBox(height: 14),
+                              SizedBox(
+                                height: 44,
+                                child: FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: accent,
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                  onPressed: () {
+                                    Navigator.of(ctx).pop();
+                                    if (linkType == 'mp') {
+                                      _confirmOpenMp(context, item);
+                                    } else {
+                                      widget.store.openCarouselLink(item);
+                                    }
+                                  },
+                                  child: Text(actionLabel),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Material(
+                      color: Colors.black.withOpacity(0.28),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => Navigator.of(ctx).pop(),
+                        child: const SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: Icon(Icons.close, size: 18, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _confirmOpenMp(
+      BuildContext context, Map<String, dynamic> item) async {
+    final title = (item['title'] ?? '').toString().trim();
+    final path = (item['link'] ?? '').toString().trim();
+    final jump = path.isEmpty ? 'pages/index/index' : path;
+    final name = title.isEmpty ? '极速熊猫' : title;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: accentSoft,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text(
+                  '微信小程序',
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '打开「$name」',
+                style:
+                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          content: Text(
+            '将跳转微信小程序继续使用。若未自动打开，请手动进入「极速熊猫」小程序。',
+            style: const TextStyle(color: ink2, fontSize: 13, height: 1.55),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消', style: TextStyle(color: ink2)),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                widget.store.openCarouselLink({
+                  ...item,
+                  'linkType': 'mp',
+                  'link': jump,
+                });
+              },
+              child: const Text('打开小程序'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !_controller.hasClients) return;
+      final slides = _slides;
+      if (slides.length <= 1) return;
+      final next = (_index + 1) % slides.length;
+      _controller.animateToPage(next,
+          duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slides = _slides;
+    if (slides.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 108,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Stack(
+          children: [
+            PageView.builder(
+              controller: _controller,
+              itemCount: slides.length,
+              onPageChanged: (i) => setState(() => _index = i),
+              itemBuilder: (context, i) {
+                final s = slides[i];
+                final hasImage = s.imageUrl.isNotEmpty;
+                return GestureDetector(
+                  onTap: s.onTap,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (hasImage)
+                        Image.network(
+                          s.imageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: s.colors,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: s.colors,
+                            ),
+                          ),
+                        ),
+                      if (hasImage)
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Color(0x33000000),
+                                Color(0x99000000),
+                              ],
+                            ),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (s.tag.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.16),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(s.tag,
+                                    style: const TextStyle(
+                                        color: Colors.white, fontSize: 10)),
+                              ),
+                            const Spacer(),
+                            if (s.title.isNotEmpty)
+                              Text(s.title,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800)),
+                            if (s.sub.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(s.sub,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      color: Colors.white.withOpacity(0.75),
+                                      fontSize: 12)),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            if (slides.length > 1)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 8,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < slides.length; i++)
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        width: i == _index ? 14 : 5,
+                        height: 5,
+                        margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                        decoration: BoxDecoration(
+                          color: i == _index
+                              ? Colors.white
+                              : Colors.white.withOpacity(0.35),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CarouselSlide {
+  const _CarouselSlide({
+    required this.tag,
+    required this.title,
+    required this.sub,
+    required this.detail,
+    required this.imageUrl,
+    required this.linkType,
+    required this.link,
+    required this.colors,
+    required this.onTap,
+  });
+  final String tag;
+  final String title;
+  final String sub;
+  final String detail;
+  final String imageUrl;
+  final String linkType;
+  final String link;
+  final List<Color> colors;
+  final VoidCallback onTap;
+}
+
+class _HomeParseBox extends StatefulWidget {
+  const _HomeParseBox({required this.store});
+  final Store store;
+
+  @override
+  State<_HomeParseBox> createState() => _HomeParseBoxState();
+}
+
+class _HomeParseBoxState extends State<_HomeParseBox> {
+  Store get store => widget.store;
+  bool _promptScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    store.addListener(_onStore);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeSoftPrompt());
+  }
+
+  @override
+  void dispose() {
+    store.removeListener(_onStore);
+    super.dispose();
+  }
+
+  void _onStore() {
+    if (mounted) setState(() {});
+    _maybeSoftPrompt();
+  }
+
+  Future<void> _maybeSoftPrompt() async {
+    if (_promptScheduled || !mounted) return;
+    final u = store.user;
+    if (u == null || store.token.isEmpty) return;
+    final isVip = u['vipActive'] == true || u['isVip'] == true;
+    if (isVip) return;
+    final left = store.remainingQuota();
+    if (left < 0 || left > 2) return;
+
+    final p = await prefs();
+    final day = DateTime.now().toIso8601String().substring(0, 10);
+    final key = 'quota_soft_prompt_$day';
+    if (p.getBool(key) == true) return;
+
+    _promptScheduled = true;
+    await p.setBool(key, true);
+    if (!mounted) return;
+    await _showQuotaDialog(left);
+  }
+
+  Future<void> _showQuotaDialog(int left) async {
+    final empty = left <= 0;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          titlePadding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+          contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: warnSoft,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  empty ? '次数已用完' : '次数提醒',
+                  style: const TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.w700, color: warn),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                empty ? '次数已用完' : '次数快用完了',
+                style:
+                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+          content: Text(
+            empty
+                ? '开通会员可无限解析，或去小程序看广告再领 1 次继续用'
+                : '还剩 $left 次，可开通会员无限用，或去小程序看广告再领 1 次',
+            style: const TextStyle(fontSize: 13, color: ink2, height: 1.55),
+          ),
+          actions: [
+            Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          store.go('vip');
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: accent,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 44),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: const Text('开通会员',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          store.openMpWatchAd();
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFF2F3F5),
+                          foregroundColor: ink,
+                          minimumSize: const Size(0, 44),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: const Text('看广告领 1 次',
+                            style: TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ],
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('稍后再说',
+                      style: TextStyle(color: ink2, fontSize: 13)),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = store.user;
+    final loggedIn = store.token.isNotEmpty && u != null;
+    final isVip = loggedIn &&
+        (u['vipActive'] == true || u['isVip'] == true);
+    final left = store.remainingQuota();
+    final showQuota = loggedIn && !isVip;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withOpacity(0.06)),
+        gradient: const LinearGradient(
+          begin: Alignment(-0.8, -1),
+          end: Alignment(0.6, 1),
+          colors: [Color(0xFF323232), Color(0xFF1C1C1C), Color(0xFF171717)],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.18),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          if (showQuota) ...[
+            _QuotaBar(
+              remaining: left < 0 ? 0 : left,
+              onTap: left <= 2 ? () => _showQuotaDialog(left < 0 ? 0 : left) : null,
+            ),
+            const SizedBox(height: 10),
+          ],
+          Container(
+            width: double.infinity,
+            constraints: const BoxConstraints(minHeight: 64),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.06),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white.withOpacity(0.1)),
+            ),
+            alignment: Alignment.topLeft,
+            child: _LinkField(store: store),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              _ParseActionBtn(
+                label: '清空内容',
+                icon: Icons.delete_outline,
+                filled: false,
+                onTap: store.clearLink,
+              ),
+              const SizedBox(width: 8),
+              _ParseActionBtn(
+                label: '粘贴解析',
+                icon: Icons.content_paste_rounded,
+                filled: true,
+                onTap: store.pasteAndParse,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuotaBar extends StatelessWidget {
+  const _QuotaBar({required this.remaining, this.onTap});
+  final int remaining;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final danger = remaining <= 0;
+    final warnState = !danger && remaining <= 2;
+    final border = danger
+        ? const Color(0x4DE25B4A)
+        : warnState
+            ? const Color(0x47F2994A)
+            : Colors.white.withOpacity(0.1);
+    final bgGrad = danger
+        ? [
+            const Color(0x29E25B4A),
+            Colors.white.withOpacity(0.04),
+          ]
+        : warnState
+            ? [
+                const Color(0x29F2994A),
+                Colors.white.withOpacity(0.04),
+              ]
+            : [
+                Colors.white.withOpacity(0.09),
+                Colors.white.withOpacity(0.04),
+              ];
+    final numColor = danger
+        ? const Color(0xFFFF9A8C)
+        : warnState
+            ? const Color(0xFFFFC46E)
+            : Colors.white;
+    final unitColor = danger
+        ? const Color(0xB8FFB4A8)
+        : warnState
+            ? const Color(0xB8FFD4A0)
+            : Colors.white.withOpacity(0.5);
+    final onDot = danger
+        ? const Color(0xFFE25B4A)
+        : warnState
+            ? const Color(0xFFF2994A)
+            : accent;
+    const maxDots = 5;
+    final filled = remaining.clamp(0, maxDots);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          height: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: border),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: bgGrad,
+            ),
+          ),
+          child: Row(
+            children: [
+              const Text(
+                '今日剩余解析',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0x7AFFFFFF),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Row(
+                children: [
+                  for (var i = 0; i < maxDots; i++) ...[
+                    if (i > 0) const SizedBox(width: 3),
+                    Container(
+                      width: 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: i < filled
+                            ? onDot
+                            : Colors.white.withOpacity(0.14),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const Spacer(),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: '$remaining',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: numColor,
+                        height: 1,
+                      ),
+                    ),
+                    TextSpan(
+                      text: ' 次',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: unitColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 解析预览页浅色剩余次数条
+class _PreviewQuotaChip extends StatelessWidget {
+  const _PreviewQuotaChip({required this.remaining});
+  final int remaining;
+
+  @override
+  Widget build(BuildContext context) {
+    final left = remaining < 0 ? 0 : remaining;
+    final danger = left <= 0;
+    final warnState = !danger && left <= 2;
+    return Container(
+      height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: danger
+            ? const Color(0xFFFFF1EF)
+            : warnState
+                ? warnSoft
+                : const Color(0xFFF7F8FA),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: danger
+              ? const Color(0x47E25B4A)
+              : warnState
+                  ? const Color(0x47F2994A)
+                  : line,
+        ),
+      ),
+      child: Row(
+        children: [
+          const Text(
+            '今日剩余解析',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: ink2,
+            ),
+          ),
+          const Spacer(),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '$left',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    height: 1,
+                    color: danger
+                        ? const Color(0xFFE25B4A)
+                        : warnState
+                            ? warn
+                            : ink,
+                  ),
+                ),
+                TextSpan(
+                  text: ' 次',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: danger
+                        ? const Color(0xFFE25B4A)
+                        : warnState
+                            ? warn
+                            : ink2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ParseActionBtn extends StatelessWidget {
+  const _ParseActionBtn({
+    required this.label,
+    required this.icon,
+    required this.filled,
+    required this.onTap,
+  });
+  final String label;
+  final IconData icon;
+  final bool filled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: filled ? accent : Colors.transparent,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: filled
+                ? null
+                : Border.all(color: Colors.white.withOpacity(0.18)),
+            boxShadow: filled
+                ? [
+                    BoxShadow(
+                      color: accent.withOpacity(0.35),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    )
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon,
+                  size: 13,
+                  color: filled ? Colors.white : Colors.white.withOpacity(0.72)),
+              const SizedBox(width: 5),
+              Text(label,
+                  style: TextStyle(
+                      color: filled
+                          ? Colors.white
+                          : Colors.white.withOpacity(0.72),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeTile extends StatelessWidget {
+  const _ModeTile({
+    required this.icon,
+    required this.title,
+    required this.sub,
+    required this.badge,
+    required this.badgeColor,
+    required this.onTap,
+    this.iconBg = const Color(0xFFF2F3F5),
+    this.iconColor = ink,
+  });
+  final IconData icon;
+  final String title;
+  final String sub;
+  final String badge;
+  final Color badgeColor;
+  final VoidCallback onTap;
+  final Color iconBg;
+  final Color iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: paper,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: line),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, size: 15, color: iconColor),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            height: 1.15)),
+                    Text(sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: ink2, fontSize: 10, height: 1.2)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: badgeColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(badge,
+                    style: TextStyle(
+                        color: badgeColor,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        height: 1.1)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class MessagesPage extends StatelessWidget {
+  const MessagesPage({super.key, required this.store});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) {
+    final notice = store.notice;
+    final unread = store.noticeBannerVisible && notice != null;
+    return PageScroll(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CenterBar(title: '消息', onBack: store.back),
+          const SizedBox(height: 8),
+          if (notice == null || !notice.usable)
+            const Padding(
+              padding: EdgeInsets.only(top: 48),
+              child: Center(
+                child: Text('暂无消息', style: TextStyle(color: ink2, fontSize: 13)),
+              ),
+            )
+          else
+            Material(
+              color: unread ? const Color(0xFFFFFDF9) : paper,
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () {
+                  store.openNoticeDialog();
+                  store.dismissNoticeBanner();
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                        color: unread ? const Color(0xFFF3D9B8) : line),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (unread)
+                            Container(
+                              width: 7,
+                              height: 7,
+                              margin: const EdgeInsets.only(right: 8),
+                              decoration: const BoxDecoration(
+                                color: warn,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: warnSoft,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text('公告',
+                                style: TextStyle(
+                                    color: warn,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700)),
+                          ),
+                          const Spacer(),
+                          const Text('系统',
+                              style: TextStyle(color: ink2, fontSize: 11)),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        notice.title.isEmpty ? '系统公告' : notice.title,
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        notice.bannerText.isNotEmpty
+                            ? notice.bannerText
+                            : (notice.content.isEmpty
+                                ? '暂无内容'
+                                : notice.content),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: ink2, fontSize: 12, height: 1.45),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _LinkField extends StatefulWidget {
   const _LinkField({required this.store});
   final Store store;
@@ -1185,10 +2615,13 @@ class _LinkFieldState extends State<_LinkField> with WidgetsBindingObserver {
   late final TextEditingController controller =
       TextEditingController(text: widget.store.link);
 
+  Store get store => widget.store;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    store.addListener(_syncFromStore);
     _fillFromClipboard();
   }
 
@@ -1197,17 +2630,27 @@ class _LinkFieldState extends State<_LinkField> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _fillFromClipboard();
   }
 
+  void _syncFromStore() {
+    if (!mounted) return;
+    final next = store.link;
+    if (controller.text == next) return;
+    controller.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+  }
+
   Future<void> _fillFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = (data?.text ?? '').trim();
-    if (!mounted || text.isEmpty || controller.text.trim().isNotEmpty) return;
-    controller.text = text;
-    widget.store.link = text;
-    if (mounted) setState(() {});
+    if (!mounted || controller.text.trim().isNotEmpty) return;
+    final filled = await store.tryFillLinkFromClipboard();
+    if (filled && mounted) {
+      controller.text = store.link;
+    }
   }
 
   @override
   void dispose() {
+    store.removeListener(_syncFromStore);
     WidgetsBinding.instance.removeObserver(this);
     controller.dispose();
     super.dispose();
@@ -1215,48 +2658,35 @@ class _LinkFieldState extends State<_LinkField> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final hasText = controller.text.trim().isNotEmpty;
-    return Row(
-      children: [
-        Expanded(
-          child: TextField(
-            controller: controller,
-            style: const TextStyle(color: Colors.white, fontSize: 14),
-            decoration: const InputDecoration(
-                hintText: '粘贴视频链接到这里…',
-                hintStyle: TextStyle(color: Colors.white54),
-                border: InputBorder.none,
-                isDense: true),
-            onChanged: (v) {
-              widget.store.link = v;
-              setState(() {});
-            },
-          ),
-        ),
-        if (hasText)
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.white70,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            onPressed: () {
-              controller.clear();
-              widget.store.link = '';
-              setState(() {});
-            },
-            child: const Text('清空'),
-          ),
-      ],
+    return TextField(
+      controller: controller,
+      maxLines: 2,
+      minLines: 2,
+      style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.45),
+      decoration: const InputDecoration(
+        hintText: '粘贴视频链接到这里…',
+        hintStyle: TextStyle(color: Color(0x61FFFFFF), fontSize: 14),
+        border: InputBorder.none,
+        isDense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+      onChanged: (v) => store.link = v,
     );
   }
 }
 
 class CoverThumb extends StatefulWidget {
-  const CoverThumb({super.key, required this.cacheKey, required this.url});
+  const CoverThumb({
+    super.key,
+    required this.cacheKey,
+    required this.url,
+    this.width = 72,
+    this.height = 54,
+  });
   final String cacheKey;
   final String url;
+  final double width;
+  final double height;
 
   @override
   State<CoverThumb> createState() => _CoverThumbState();
@@ -1288,13 +2718,15 @@ class _CoverThumbState extends State<CoverThumb> {
   Widget build(BuildContext context) {
     final file = path;
     final image = file != null && File(file).existsSync()
-        ? Image.file(File(file), width: 72, height: 54, fit: BoxFit.cover)
-        : const Icon(Icons.play_arrow, color: ink);
+        ? Image.file(File(file),
+            width: widget.width, height: widget.height, fit: BoxFit.cover)
+        : Icon(Icons.play_arrow,
+            color: ink, size: widget.width < 56 ? 18 : 24);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(widget.width < 56 ? 8 : 10),
       child: Container(
-        width: 72,
-        height: 54,
+        width: widget.width,
+        height: widget.height,
         color: const Color(0xFFF2F3F5),
         alignment: Alignment.center,
         child: image,
@@ -1314,7 +2746,8 @@ class InfoCard extends StatelessWidget {
       this.onTap,
       this.iconBg = const Color(0xFFF2F3F5),
       this.iconColor = ink,
-      this.thumb});
+      this.thumb,
+      this.dense = false});
   final IconData icon;
   final String title;
   final String sub;
@@ -1324,33 +2757,41 @@ class InfoCard extends StatelessWidget {
   final Color iconBg;
   final Color iconColor;
   final Widget? thumb;
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
+    final radius = dense ? 12.0 : 18.0;
+    final padV = dense ? 10.0 : 16.0;
+    final padH = dense ? 12.0 : 16.0;
+    final gap = dense ? 10.0 : 14.0;
+    final iconSize = dense ? 36.0 : 46.0;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.only(bottom: dense ? 8 : 12),
       child: Material(
         color: paper,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(radius),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(radius),
           child: Container(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
             decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(radius),
                 border: Border.all(color: line)),
             child: Row(
               children: [
                 thumb ??
                     Container(
-                        width: 46,
-                        height: 46,
+                        width: iconSize,
+                        height: iconSize,
                         decoration: BoxDecoration(
                             color: iconBg,
-                            borderRadius: BorderRadius.circular(14)),
-                        child: Icon(icon, color: iconColor)),
-                const SizedBox(width: 14),
+                            borderRadius:
+                                BorderRadius.circular(dense ? 10 : 14)),
+                        child: Icon(icon,
+                            color: iconColor, size: dense ? 18 : 24)),
+                SizedBox(width: gap),
                 Expanded(
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1358,24 +2799,30 @@ class InfoCard extends StatelessWidget {
                       Text(title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 15)),
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: dense ? 13 : 15,
+                              height: dense ? 1.2 : null)),
                       Text(sub,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: ink2, fontSize: 12)),
+                          style: TextStyle(
+                              color: ink2,
+                              fontSize: dense ? 11 : 12,
+                              height: dense ? 1.2 : null)),
                     ])),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  padding: EdgeInsets.symmetric(
+                      horizontal: dense ? 7 : 9, vertical: dense ? 2 : 4),
                   decoration: BoxDecoration(
                       color: badgeColor.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(16)),
+                      borderRadius: BorderRadius.circular(14)),
                   child: Text(badge,
                       style: TextStyle(
                           color: badgeColor,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700)),
+                          fontSize: dense ? 10 : 11,
+                          fontWeight: FontWeight.w700,
+                          height: 1.1)),
                 ),
               ],
             ),
@@ -1500,7 +2947,18 @@ class _PreviewPageState extends State<PreviewPage> {
   Store get store => widget.store;
 
   @override
+  void initState() {
+    super.initState();
+    store.addListener(_onStore);
+  }
+
+  void _onStore() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    store.removeListener(_onStore);
     _player?.removeListener(_onPlayer);
     _player?.dispose();
     _albumController.dispose();
@@ -1601,6 +3059,7 @@ class _PreviewPageState extends State<PreviewPage> {
   Widget build(BuildContext context) {
     final v = store.parsed ?? {};
     final fromDownload = v['fromDownload'] == true;
+    final hasLocal = store.hasLocalVideo(v);
     final imageList = asList(v['imageList']);
     final contentType = (v['contentType'] ?? '').toString();
     final videoLink = (v['downloadUrl'] ?? v['videoUrl'] ?? '').toString();
@@ -1619,7 +3078,8 @@ class _PreviewPageState extends State<PreviewPage> {
     final author = (asMap(v['author'])['nickname'] ?? '未知作者').toString();
     final source = (v['platform'] ?? '未知平台').toString();
     final cover = (v['coverUrl'] ?? '').toString();
-    final link = (v['sourceUrl'] ?? v['videoUrl'] ?? '').toString();
+    final link = (v['pasteText'] ?? v['sourceUrl'] ?? v['videoUrl'] ?? '')
+        .toString();
     final taskId = (v['taskId'] ?? '').toString();
     final c = _player;
     final playing = c != null && c.value.isInitialized && c.value.isPlaying;
@@ -1630,10 +3090,40 @@ class _PreviewPageState extends State<PreviewPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CenterBar(
-              title: fromDownload ? '下载详情' : '解析预览',
-              onBack: store.back,
-              action: Icons.more_horiz,
-              onAction: () => store.show('更多操作')),
+            title: fromDownload ? '下载详情' : '解析预览',
+            onBack: store.back,
+            actionWidget: fromDownload && !hasLocal
+                ? PopupMenuButton<String>(
+                    tooltip: '更多',
+                    padding: EdgeInsets.zero,
+                    offset: const Offset(0, 44),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                    icon: const Icon(Icons.more_horiz, color: ink),
+                    onSelected: (value) async {
+                      if (value == 'reparse') {
+                        await store.reparseCurrent();
+                      } else if (value == 'normal') {
+                        await store.requestDownload('normal');
+                      } else if (value == 'fast') {
+                        await store.requestDownload('fast');
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'reparse', child: Text('重新解析')),
+                      PopupMenuItem(value: 'normal', child: Text('普通下载')),
+                      PopupMenuItem(value: 'fast', child: Text('加速下载')),
+                    ],
+                  )
+                : null,
+          ),
+          if (!fromDownload &&
+              store.token.isNotEmpty &&
+              (store.user?['vipActive'] != true) &&
+              (store.user?['isVip'] != true)) ...[
+            _PreviewQuotaChip(remaining: store.remainingQuota()),
+            const SizedBox(height: 12),
+          ],
           ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: Container(
@@ -1643,7 +3133,7 @@ class _PreviewPageState extends State<PreviewPage> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (!isImagePost && fromDownload && ready)
+                  if (!isImagePost && ready)
                     ColoredBox(
                       color: Colors.black,
                       child: FittedBox(
@@ -1763,10 +3253,9 @@ class _PreviewPageState extends State<PreviewPage> {
                   else if (!isImagePost)
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap:
-                          fromDownload ? _toggleInlinePlay : store.playCurrent,
+                      onTap: _toggleInlinePlay,
                       child: Center(
-                        child: (fromDownload && playing)
+                        child: playing
                             ? const SizedBox.expand()
                             : const CircleAvatar(
                                 radius: 29,
@@ -1830,37 +3319,57 @@ class _PreviewPageState extends State<PreviewPage> {
                 text: isLivePhoto ? '保存图文和实况' : '保存图文图片',
                 icon: Icons.download_outlined,
                 color: accent,
-                onTap: () => store.startDownload('normal'))
-          else if (fromDownload)
+                onTap: () => store.requestDownload('normal'))
+          else if (fromDownload) ...[
             Cta(
-              text: playing ? '暂停' : (ready ? '继续播放' : '播放视频'),
+              text: playing
+                  ? '暂停'
+                  : (ready
+                      ? '继续播放'
+                      : (hasLocal ? '播放本地视频' : '在线播放')),
               icon: playing ? Icons.pause : Icons.play_arrow,
               color: accent,
               onTap: _toggleInlinePlay,
-            )
-          else
+            ),
+          ] else ...[
+            InfoCard(
+              icon: Icons.share_outlined,
+              iconBg: accentSoft,
+              iconColor: accent,
+              title: '推荐APP',
+              sub: '可获得最高50%的收益提成，查看详情',
+              badge: '详情 ›',
+              badgeColor: warn,
+              onTap: () => store.loggedIn
+                  ? store.go('affiliate')
+                  : store.openLogin(),
+            ),
+            const SizedBox(height: 4),
             Row(children: [
               Expanded(
                   child: Cta(
                       text: '普通下载',
                       icon: Icons.download_outlined,
-                      onTap: () => store.startDownload('normal'))),
+                      onTap: () => store.requestDownload('normal'))),
               const SizedBox(width: 12),
               Expanded(
                   child: Cta(
                       text: '加速下载',
-                      color: accent,
+                      color: primary,
                       icon: Icons.bolt,
-                      onTap: () => store.startDownload('fast'))),
+                      onTap: () => store.requestDownload('fast'))),
             ]),
+          ],
           const SizedBox(height: 14),
           Center(
             child: Text(
               isImagePost
                   ? (isLivePhoto ? '点击实况图片可播放短视频，也可以保存全部媒体' : '这是图文作品，可保存全部图片')
                   : (fromDownload
-                      ? '点击封面或下方按钮，在本页直接播放'
-                      : store.t('download.done_tip', '下载完成后可在手机相册中查看')),
+                      ? (hasLocal
+                          ? '已下载到本地，点击封面或下方按钮直接播放'
+                          : '本地未下载，点右上角可重新解析或下载')
+                      : '下载时再提示开通 · 预览页不抢先推销'),
               style: const TextStyle(color: ink2, fontSize: 12),
             ),
           ),
@@ -2210,80 +3719,6 @@ class DownloadsPage extends StatelessWidget {
   }
 }
 
-class _MeGear extends StatefulWidget {
-  const _MeGear({required this.store});
-  final Store store;
-
-  @override
-  State<_MeGear> createState() => _MeGearState();
-}
-
-class _MeGearState extends State<_MeGear> {
-  int bytes = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadSize();
-  }
-
-  Future<void> _loadSize() async {
-    final size = await cacheBytes();
-    if (mounted) setState(() => bytes = size);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final store = widget.store;
-    final version = store.appVersionLabel.isNotEmpty
-        ? store.appVersionLabel
-        : store.t('common.version', 'v1.0.0');
-    return PopupMenuButton<String>(
-      tooltip: '设置',
-      padding: EdgeInsets.zero,
-      offset: const Offset(0, 44),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      onSelected: (value) async {
-        if (value == 'about') {
-          store.show('极速喵 $version');
-        } else if (value == 'update') {
-          await store.checkAppUpdate(manual: true);
-        } else if (value == 'cache') {
-          await store.clearCache();
-          await _loadSize();
-        } else if (value == 'logout') {
-          store.logout();
-        }
-      },
-      itemBuilder: (context) => [
-        PopupMenuItem(value: 'about', child: Text('关于极速喵  $version')),
-        const PopupMenuItem(value: 'update', child: Text('检查更新')),
-        PopupMenuItem(
-          value: 'cache',
-          child: Row(
-            children: [
-              const Text('清理缓存'),
-              const Spacer(),
-              Text(formatCacheSize(bytes),
-                  style: const TextStyle(color: ink2, fontSize: 12)),
-            ],
-          ),
-        ),
-        if (store.loggedIn)
-          const PopupMenuItem(value: 'logout', child: Text('退出登录')),
-      ],
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-            color: paper,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: line)),
-        child: const Icon(Icons.settings_outlined, size: 20, color: ink),
-      ),
-    );
-  }
-}
 
 class _QrImage extends StatelessWidget {
   const _QrImage({required this.url});
@@ -2339,13 +3774,344 @@ String _contactQrTip(Store store) {
   return tip;
 }
 
-String _websiteHint(Store store) {
-  var url = store.t('contact.website', 'https://www.dcyzq.com/parse/').trim();
-  if (url.isEmpty) url = 'https://www.dcyzq.com/parse/';
-  url = url.replaceFirst(RegExp(r'^https?://'), '');
-  if (url.endsWith('/')) url = url.substring(0, url.length - 1);
-  if (url.length > 28) return '${url.substring(0, 28)}…';
-  return url;
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key, required this.store});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = store.user ?? {};
+    final phoneRaw = (u['phone'] ?? '').toString();
+    final phone = phoneRaw.isEmpty ? '未登录' : maskPhone(phoneRaw);
+    final version = store.appVersionShort;
+    return PageScroll(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CenterBar(title: '设置', onBack: store.back),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(8, 2, 8, 8),
+            child: Text('账号配置',
+                style: TextStyle(fontSize: 12, color: Color(0xFF9AA3AD))),
+          ),
+          _settingsGroup([
+            _settingsRow('手机号', phone, null),
+            _settingsRow(
+              '绑定邮箱',
+              store.loggedIn
+                  ? (store.boundEmail.isEmpty
+                      ? '未绑定'
+                      : maskEmail(store.boundEmail))
+                  : '登录后绑定',
+              () {
+                if (!store.loggedIn) {
+                  store.openLogin();
+                  return;
+                }
+                store.openBindEmail();
+              },
+            ),
+            _settingsRow(
+              '登录密码',
+              store.loggedIn
+                  ? (store.hasPassword ? '已设置' : '未设置')
+                  : '登录后设置',
+              () {
+                if (!store.loggedIn) {
+                  store.openLogin();
+                  return;
+                }
+                store.openSetPassword();
+              },
+            ),
+          ]),
+          _settingsGroup([
+            _settingsRow('隐私保护指引', '',
+                () => store.openDoc('legal.privacy', '隐私保护指引')),
+            _settingsRow('用户服务协议', '',
+                () => store.openDoc('legal.agreement', '用户服务协议')),
+          ]),
+          _settingsGroup([
+            _settingsRow('清除缓存', '', () => store.clearCache()),
+            _settingsRow(
+                '消息通知', '', () => store.openSystemNotificationSettings()),
+          ]),
+          _settingsGroup([
+            _settingsRow('当前版本', version, () => store.checkAppUpdate(manual: true)),
+            _settingsRow('应用名称', '极速喵', null),
+          ]),
+          if (store.loggedIn) ...[
+            const SizedBox(height: 8),
+            _settingsGroup([
+              _settingsRow('退出登录', '', () => store.logout()),
+            ]),
+          ],
+          const Padding(
+            padding: EdgeInsets.fromLTRB(8, 22, 8, 8),
+            child: Center(
+              child: Text(
+                '短视频去水印提取工具，粘贴分享链接即可解析下载',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: 12, color: Color(0xFF9AA3AD), height: 1.7),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _settingsGroup(List<Widget> children) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      decoration: BoxDecoration(
+          color: paper,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: line)),
+      child: Column(children: children),
+    );
+  }
+
+  Widget _settingsRow(String title, String value, VoidCallback? onTap) {
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      child: Row(
+        children: [
+          Expanded(
+              child: Text(title, style: const TextStyle(fontSize: 14))),
+          if (value.isNotEmpty)
+            Text(value, style: const TextStyle(color: ink2, fontSize: 13)),
+          if (onTap != null) ...[
+            if (value.isNotEmpty) const SizedBox(width: 6),
+            const Icon(Icons.chevron_right, color: Color(0xFFC0C6CF), size: 20),
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return InkWell(
+      onTap: onTap,
+      child: row,
+    );
+  }
+}
+
+class SetPasswordPage extends StatelessWidget {
+  const SetPasswordPage({super.key, required this.store});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = (store.user?['phone'] ?? store.phone).toString();
+    final masked = raw.isEmpty ? '' : maskPhone(raw);
+    final title = store.hasPassword ? '修改密码' : '设置密码';
+    return PageScroll(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CenterBar(title: title, onBack: store.back),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(4, 0, 4, 16),
+            child: Text(
+              '设置后可用手机号 + 密码登录。未设置密码的账号，也可在此完成首次设置。',
+              style: TextStyle(fontSize: 12, color: ink2, height: 1.7),
+            ),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+            decoration: BoxDecoration(
+                color: paper,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: line)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('当前手机号',
+                    style: TextStyle(color: ink2, fontSize: 13)),
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: line, width: 1.5),
+                  ),
+                  child: Text(
+                    masked.isEmpty ? '—' : masked,
+                    style: const TextStyle(fontSize: 14, color: ink2),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Field(
+                  label: '验证码',
+                  value: store.code,
+                  hint: '请输入验证码',
+                  onChanged: (v) => store.code = v,
+                  suffix: _SetPwdCodeButton(store: store),
+                ),
+                Field(
+                  label: '新密码',
+                  value: store.password,
+                  hint: '至少 6 位',
+                  obscureText: true,
+                  onChanged: (v) => store.password = v,
+                ),
+                Field(
+                  label: '确认密码',
+                  value: store.password2,
+                  hint: '再次输入密码',
+                  obscureText: true,
+                  onChanged: (v) => store.password2 = v,
+                ),
+                Cta(
+                  text: store.busy ? '请稍候…' : '确认设置',
+                  color: accent,
+                  onTap: store.busy ? () {} : store.setPasswordFromSettings,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SetPwdCodeButton extends StatelessWidget {
+  const _SetPwdCodeButton({required this.store});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) {
+    final cooling = store.codeLeft > 0;
+    final sending = store.codeSending;
+    final enabled = !cooling && !sending;
+    final label =
+        cooling ? '${store.codeLeft}s' : (sending ? '发送中…' : '获取验证码');
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: TextButton(
+        onPressed: enabled ? store.sendCodeForSetPassword : null,
+        style: TextButton.styleFrom(
+          foregroundColor: accent,
+          disabledForegroundColor: ink2,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(label,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+      ),
+    );
+  }
+}
+
+class BindEmailPage extends StatelessWidget {
+  const BindEmailPage({super.key, required this.store});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) {
+    final bound = store.boundEmail;
+    return PageScroll(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CenterBar(
+              title: bound.isEmpty ? '绑定邮箱' : '更换邮箱', onBack: store.back),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(4, 0, 4, 16),
+            child: Text(
+              '绑定后可用邮箱登录，也可在忘记密码时用邮箱收取验证码重置密码。',
+              style: TextStyle(fontSize: 12, color: ink2, height: 1.7),
+            ),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+            decoration: BoxDecoration(
+                color: paper,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: line)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (bound.isNotEmpty) ...[
+                  const Text('当前邮箱',
+                      style: TextStyle(color: ink2, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: line, width: 1.5),
+                    ),
+                    child: Text(maskEmail(bound),
+                        style: const TextStyle(fontSize: 14, color: ink2)),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Field(
+                  label: '邮箱',
+                  value: store.phone,
+                  hint: '请输入邮箱',
+                  onChanged: (v) => store.phone = v,
+                ),
+                Field(
+                  label: '验证码',
+                  value: store.code,
+                  hint: '请输入邮箱验证码',
+                  onChanged: (v) => store.code = v,
+                  suffix: _BindEmailCodeButton(store: store),
+                ),
+                Cta(
+                  text: store.busy ? '请稍候…' : '确认绑定',
+                  color: accent,
+                  onTap: store.busy ? () {} : store.bindEmail,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BindEmailCodeButton extends StatelessWidget {
+  const _BindEmailCodeButton({required this.store});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) {
+    final cooling = store.codeLeft > 0;
+    final sending = store.codeSending;
+    final enabled = !cooling && !sending;
+    final label =
+        cooling ? '${store.codeLeft}s' : (sending ? '发送中…' : '获取验证码');
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: TextButton(
+        onPressed: enabled ? store.sendBindEmailCode : null,
+        style: TextButton.styleFrom(
+          foregroundColor: accent,
+          disabledForegroundColor: ink2,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(label,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+      ),
+    );
+  }
 }
 
 class MePage extends StatelessWidget {
@@ -2356,11 +4122,19 @@ class MePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final u = store.user ?? {};
     final vip = u['vipActive'] == true;
-    final phone = maskPhone((u['phone'] ?? '').toString());
+    final nick = (u['nickname'] ?? u['nickName'] ?? '').toString().trim();
+    final phoneRaw = (u['phone'] ?? '').toString().trim();
+    final phoneLabel = phoneRaw.isEmpty ? '' : maskPhone(phoneRaw);
     return PageScroll(
       child: Column(
         children: [
-          CenterBar(title: '我的', actionWidget: _MeGear(store: store)),
+          CenterBar(
+            title: '我的',
+            actionWidget: IconBtn(
+              icon: Icons.settings_outlined,
+              onTap: store.openSettings,
+            ),
+          ),
           Material(
             color: paper,
             borderRadius: BorderRadius.circular(20),
@@ -2368,39 +4142,48 @@ class MePage extends StatelessWidget {
               borderRadius: BorderRadius.circular(20),
               onTap: store.loggedIn ? null : store.openLogin,
               child: Container(
-                padding: const EdgeInsets.all(20),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: line)),
                 child: Row(
                   children: [
                     const ClipOval(
-                      child: PandaMark(size: 72, rounded: false),
+                      child: PandaMark(size: 56, rounded: false),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 12),
                     Expanded(
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Text(
                             store.loggedIn
-                                ? (u['nickname'] ?? '喵用户').toString()
+                                ? (nick.isEmpty ? '熊猫用户' : nick)
                                 : '点击登录 / 注册',
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                                fontSize: 17, fontWeight: FontWeight.w800),
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                height: 1.25),
                           ),
+                          const SizedBox(height: 4),
                           Text(
-                              store.loggedIn
-                                  ? (phone.isEmpty ? '已登录' : phone)
-                                  : '登录后可解析下载与分销',
-                              style:
-                                  const TextStyle(color: ink2, fontSize: 12)),
-                          if (vip)
-                            Text(
-                                '到期 ${(u['vipExpireAt'] ?? '').toString().split('T').first}',
-                                style:
-                                    const TextStyle(color: warn, fontSize: 12)),
-                        ])),
+                            store.loggedIn
+                                ? (phoneLabel.isEmpty ? '已登录' : phoneLabel)
+                                : '登录后可解析下载与分销',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: ink2, fontSize: 12, height: 1.25),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     InkWell(
                       onTap: () {
                         if (!store.loggedIn) {
@@ -2413,15 +4196,26 @@ class MePage extends StatelessWidget {
                       },
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
+                            horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
                             color: warnSoft,
                             borderRadius: BorderRadius.circular(20)),
-                        child: Text(vip ? '会员' : '开通 VIP',
-                            style: const TextStyle(
-                                color: warn,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12)),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.workspace_premium,
+                              size: 14,
+                              color: warn,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(vip ? '会员' : '开通 VIP',
+                                style: const TextStyle(
+                                    color: warn,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12)),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -2441,27 +4235,14 @@ class MePage extends StatelessWidget {
                     store.loggedIn ? store.go('affiliate') : store.openLogin()),
           ]),
           _group([
-            _row(
-                Icons.info_outline,
-                '关于极速喵',
-                store.t('common.version', 'v1.0.0'),
-                () =>
-                    store.show('极速喵 ${store.t('common.version', 'v1.0.0')}')),
-            _row(
-                Icons.language,
-                '官方网站',
-                _websiteHint(store),
-                store.openWebsite),
-            _row(Icons.description_outlined, '用户协议', '',
-                () => store.openDoc('legal.agreement', '用户协议')),
-            _row(Icons.shield_outlined, '隐私政策', '',
-                () => store.openDoc('legal.privacy', '隐私政策')),
+            _row(Icons.language, '官方网站', '', store.openWebsite),
             _row(
                 Icons.chat_bubble_outline,
                 '意见反馈',
                 '',
                 () =>
                     store.loggedIn ? store.go('feedback') : store.openLogin()),
+            _row(Icons.settings_outlined, '设置', '', store.openSettings),
           ]),
           Container(
             width: double.infinity,
@@ -2639,34 +4420,7 @@ class VipPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final plans = store.plans.isEmpty
-        ? [
-            {
-              'type': 'pack30',
-              'name': '30次卡',
-              'desc': '加 30 次普通解析/下载',
-              'amount': 4.9
-            },
-            {
-              'type': 'pack100',
-              'name': '100次卡',
-              'desc': '加 100 次普通解析/下载',
-              'amount': 9.9
-            },
-            {
-              'type': 'month',
-              'name': '月卡',
-              'desc': '30 天无限解析 · 可加速下载',
-              'amount': 19.9
-            },
-            {
-              'type': 'year',
-              'name': '年卡',
-              'desc': '365 天无限解析 · 可加速下载',
-              'amount': 99
-            },
-          ]
-        : store.plans;
+    final plans = store.plans;
     return PageScroll(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2690,13 +4444,13 @@ class VipPage extends StatelessWidget {
                     backgroundColor: Color(0x33F2994A),
                     child: Icon(Icons.workspace_premium, color: warn)),
                 const SizedBox(height: 12),
-                Text(store.t('plan.title', '极速喵 VIP'),
+                Text(store.planVipTitle(),
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 20,
                         fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
-                Text(store.t('plan.subtitle', '次数卡加次数 · 会员无限解析与加速'),
+                Text(store.t('plan.subtitle', '无限解析 · 免广告 · App 可加速'),
                     style: TextStyle(
                         color: Colors.white.withOpacity(0.7), fontSize: 13)),
                 const SizedBox(height: 10),
@@ -2710,21 +4464,27 @@ class VipPage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           const Row(children: [
-            Expanded(child: _Perk(title: '极速下载', sub: '多线程不限速')),
+            Expanded(child: _Perk(title: '无限解析', sub: '不限次数')),
             SizedBox(width: 10),
-            Expanded(child: _Perk(title: '原画质', sub: '无损下载')),
+            Expanded(child: _Perk(title: '免广告', sub: '下载不用看广告')),
             SizedBox(width: 10),
-            Expanded(child: _Perk(title: '会员无限', sub: '次数卡另购')),
+            Expanded(child: _Perk(title: '多线程加速', sub: 'App 专享')),
           ]),
           const Padding(
               padding: EdgeInsets.only(top: 18, bottom: 12),
               child: Text('选择套餐',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+          if (plans.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: Text('暂无可购套餐，请稍后再试',
+                  style: TextStyle(color: ink2, fontSize: 13)),
+            ),
           for (final plan in plans) _plan(store, plan),
           Cta(
               text: store.busy ? '请稍候…' : '立即开通',
               color: warn,
-              onTap: store.busy ? () {} : store.pay),
+              onTap: store.busy || plans.isEmpty ? () {} : store.pay),
           const Padding(
               padding: EdgeInsets.only(top: 12),
               child: Center(
@@ -2752,6 +4512,24 @@ class VipPage extends StatelessWidget {
     final price = amount is num
         ? (amount % 1 == 0 ? '¥${amount.toInt()}' : '¥$amount')
         : '¥$amount';
+    final days = int.tryParse('${plan['days'] ?? 0}') ?? 0;
+    final months = int.tryParse('${plan['months'] ?? 0}') ?? 0;
+    final quota = int.tryParse('${plan['quota'] ?? 0}') ?? 0;
+    final kind = (plan['kind'] ?? '').toString();
+    var desc = (plan['desc'] ?? '').toString().trim();
+    if (desc.isEmpty) {
+      if (kind == 'quota' || quota > 0) {
+        desc = months > 0
+            ? '加 $quota 次 · 有效期 $months 个月'
+            : days > 0
+                ? '加 $quota 次 · 有效期 $days 天'
+                : '加 $quota 次解析/下载';
+      } else if (months > 0) {
+        desc = '$months 个月会员';
+      } else if (days > 0) {
+        desc = '$days 天会员';
+      }
+    }
     return GestureDetector(
       onTap: () {
         store.selectedPlan = type;
@@ -2778,8 +4556,7 @@ class VipPage extends StatelessWidget {
                       '${plan['name'] ?? planName(type)}${type == 'year' ? '  最划算' : ''}',
                       style: const TextStyle(
                           fontWeight: FontWeight.w700, fontSize: 15)),
-                  Text((plan['desc'] ?? '').toString(),
-                      style: const TextStyle(color: ink2, fontSize: 12)),
+                  Text(desc, style: const TextStyle(color: ink2, fontSize: 12)),
                 ])),
             Text(price,
                 style: const TextStyle(
@@ -3657,6 +5434,11 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
   final picker = ImagePicker();
   final List<XFile> files = [];
   bool busy = false;
+  bool previewing = false;
+  String? afterPath;
+  int _previewSeq = 0;
+  Timer? _previewTimer;
+
   int quality = 70;
   String format = 'jpg';
   int width = 1080;
@@ -3668,6 +5450,96 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
 
   Store get store => widget.store;
 
+  String? get _originPath => files.isEmpty ? null : files.first.path;
+
+  @override
+  void dispose() {
+    _previewTimer?.cancel();
+    super.dispose();
+  }
+
+  void _schedulePreview() {
+    _previewTimer?.cancel();
+    if (files.isEmpty) return;
+    _previewTimer = Timer(const Duration(milliseconds: 320), _runPreview);
+  }
+
+  Future<void> _runPreview() async {
+    if (files.isEmpty || !mounted) return;
+    final seq = ++_previewSeq;
+    setState(() => previewing = true);
+    try {
+      final result = await _process(saveGallery: false);
+      if (!mounted || seq != _previewSeq) return;
+      setState(() {
+        afterPath = result.path;
+        previewing = false;
+      });
+    } catch (_) {
+      if (!mounted || seq != _previewSeq) return;
+      setState(() => previewing = false);
+    }
+  }
+
+  Future<LocalToolResult> _process({required bool saveGallery}) {
+    final path = files.first.path;
+    return switch (store.toolId) {
+      'compress' =>
+        compressImage(path, quality: quality, saveGallery: saveGallery),
+      'convert' =>
+        convertImage(path, format, saveGallery: saveGallery),
+      'resize' =>
+        resizeImage(path, width: width, saveGallery: saveGallery),
+      'crop' => rotate == 0
+          ? cropCenter(path, saveGallery: saveGallery)
+          : rotateImage(path, rotate, saveGallery: saveGallery),
+      'watermark' =>
+        watermarkImage(path, watermark, saveGallery: saveGallery),
+      'exif' => stripExif(path, saveGallery: saveGallery),
+      'idphoto' => idPhoto(
+          path,
+          width: idSize == '2cun'
+              ? 413
+              : idSize == 'passport'
+                  ? 390
+                  : 295,
+          height: idSize == '2cun'
+              ? 579
+              : idSize == 'passport'
+                  ? 567
+                  : 413,
+          bg: bgColor,
+          saveGallery: saveGallery,
+        ),
+      'stitch' => stitchImages(files.map((e) => e.path).toList(),
+          vertical: stitchVertical, saveGallery: saveGallery),
+      _ => throw Exception('未知工具'),
+    };
+  }
+
+  void _restore() {
+    _previewTimer?.cancel();
+    _previewSeq++;
+    setState(() {
+      quality = 70;
+      format = 'jpg';
+      width = 1080;
+      rotate = 90;
+      watermark = '极速喵';
+      idSize = '1cun';
+      bgColor = 0xFFFFFFFF;
+      stitchVertical = true;
+      previewing = false;
+      // 效果侧直接回到原图，不自动再套一层处理
+      afterPath = _originPath;
+    });
+  }
+
+  void _onParamChanged(VoidCallback apply) {
+    setState(apply);
+    _schedulePreview();
+  }
+
   Future<void> pick({bool multi = false}) async {
     if (multi) {
       final list = await picker.pickMultiImage(imageQuality: 95);
@@ -3676,7 +5548,9 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
         files
           ..clear()
           ..addAll(list.take(9));
+        afterPath = files.first.path;
       });
+      _schedulePreview();
       return;
     }
     final file =
@@ -3686,7 +5560,9 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
       files
         ..clear()
         ..add(file);
+      afterPath = file.path;
     });
+    _schedulePreview();
   }
 
   Future<void> run() async {
@@ -3696,40 +5572,53 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
     }
     setState(() => busy = true);
     try {
-      final path = files.first.path;
-      final LocalToolResult result = switch (store.toolId) {
-        'compress' => await compressImage(path, quality: quality),
-        'convert' => await convertImage(path, format),
-        'resize' => await resizeImage(path, width: width),
-        'crop' => rotate == 0
-            ? await cropCenter(path)
-            : await rotateImage(path, rotate),
-        'watermark' => await watermarkImage(path, watermark),
-        'exif' => await stripExif(path),
-        'idphoto' => await idPhoto(
-            path,
-            width: idSize == '2cun'
-                ? 413
-                : idSize == 'passport'
-                    ? 390
-                    : 295,
-            height: idSize == '2cun'
-                ? 579
-                : idSize == 'passport'
-                    ? 567
-                    : 413,
-            bg: bgColor,
-          ),
-        'stitch' => await stitchImages(files.map((e) => e.path).toList(),
-            vertical: stitchVertical),
-        _ => throw Exception('未知工具'),
-      };
+      final result = await _process(saveGallery: true);
+      if (mounted) {
+        setState(() => afterPath = result.path);
+      }
       store.show(result.message);
     } catch (e) {
       store.show(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Widget _effectPreview() {
+    final path = afterPath ?? _originPath;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        width: double.infinity,
+        height: 240,
+        color: bg,
+        alignment: Alignment.center,
+        child: path == null
+            ? const Text('—', style: TextStyle(color: ink2))
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.file(
+                    File(path),
+                    fit: BoxFit.contain,
+                    key: ValueKey(path),
+                  ),
+                  if (previewing)
+                    const ColoredBox(
+                      color: Color(0x33000000),
+                      child: Center(
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+      ),
+    );
   }
 
   @override
@@ -3740,7 +5629,7 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CenterBar(title: store.toolTitle, onBack: store.back),
-          const Text('本地处理，图片不会上传',
+          const Text('本地处理，图片不会上传 · 调参实时看效果',
               style: TextStyle(color: ink2, fontSize: 12)),
           const SizedBox(height: 14),
           if (files.isEmpty)
@@ -3759,39 +5648,72 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
                     style: const TextStyle(color: ink2)),
               ),
             )
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final f in files)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.file(File(f.path),
-                        width: 88, height: 88, fit: BoxFit.cover),
+          else ...[
+            _effectPreview(),
+            if (id == 'stitch') ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final f in files)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.file(File(f.path),
+                          width: 56, height: 56, fit: BoxFit.cover),
+                    ),
+                  InkWell(
+                    onTap: () => pick(multi: true),
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                          color: bg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: line)),
+                      child: const Icon(Icons.add, color: ink2, size: 20),
+                    ),
                   ),
-                InkWell(
-                  onTap: () => pick(multi: id == 'stitch'),
-                  child: Container(
-                    width: 88,
-                    height: 88,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                        color: bg,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: line)),
-                    child: const Icon(Icons.add, color: ink2),
+                ],
+              ),
+            ] else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => pick(),
+                  icon: const Icon(Icons.photo_library_outlined, size: 16),
+                  label: const Text('更换图片'),
+                ),
+              ),
+          ],
+          const SizedBox(height: 12),
+          ..._options(),
+          const SizedBox(height: 12),
+          if (files.isNotEmpty)
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: busy ? null : _restore,
+                    child: const Text('恢复'),
                   ),
                 ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: Cta(
+                      text: busy ? '保存中…' : '保存到相册',
+                      color: accent,
+                      onTap: busy ? () {} : run),
+                ),
               ],
-            ),
-          const SizedBox(height: 16),
-          ..._options(),
-          const SizedBox(height: 16),
-          Cta(
-              text: busy ? '处理中…' : '开始处理并保存',
-              color: accent,
-              onTap: busy ? () {} : run),
+            )
+          else
+            Cta(
+                text: '请先选择图片',
+                color: accent,
+                onTap: () => pick(multi: id == 'stitch')),
         ],
       ),
     );
@@ -3809,7 +5731,8 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
               max: 90,
               divisions: 12,
               activeColor: accent,
-              onChanged: (v) => setState(() => quality = v.round())),
+              onChanged: (v) =>
+                  _onParamChanged(() => quality = v.round())),
         ];
       case 'convert':
         return [
@@ -3820,7 +5743,8 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
               ChoiceChip(
                   label: Text(f.toUpperCase()),
                   selected: format == f,
-                  onSelected: (_) => setState(() => format = f)),
+                  onSelected: (_) =>
+                      _onParamChanged(() => format = f)),
           ]),
           if (format == 'webp')
             const Padding(
@@ -3838,7 +5762,8 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
               max: 3000,
               divisions: 28,
               activeColor: accent,
-              onChanged: (v) => setState(() => width = v.round())),
+              onChanged: (v) =>
+                  _onParamChanged(() => width = v.round())),
         ];
       case 'crop':
         return [
@@ -3848,15 +5773,15 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
             ChoiceChip(
                 label: const Text('居中裁方'),
                 selected: rotate == 0,
-                onSelected: (_) => setState(() => rotate = 0)),
+                onSelected: (_) => _onParamChanged(() => rotate = 0)),
             ChoiceChip(
                 label: const Text('旋转 90°'),
                 selected: rotate == 90,
-                onSelected: (_) => setState(() => rotate = 90)),
+                onSelected: (_) => _onParamChanged(() => rotate = 90)),
             ChoiceChip(
                 label: const Text('旋转 180°'),
                 selected: rotate == 180,
-                onSelected: (_) => setState(() => rotate = 180)),
+                onSelected: (_) => _onParamChanged(() => rotate = 180)),
           ]),
         ];
       case 'watermark':
@@ -3865,7 +5790,10 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
               label: '水印文字',
               value: watermark,
               hint: '极速喵',
-              onChanged: (v) => watermark = v)
+              onChanged: (v) {
+                watermark = v;
+                _schedulePreview();
+              })
         ];
       case 'idphoto':
         return [
@@ -3875,15 +5803,18 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
             ChoiceChip(
                 label: const Text('一寸'),
                 selected: idSize == '1cun',
-                onSelected: (_) => setState(() => idSize = '1cun')),
+                onSelected: (_) =>
+                    _onParamChanged(() => idSize = '1cun')),
             ChoiceChip(
                 label: const Text('二寸'),
                 selected: idSize == '2cun',
-                onSelected: (_) => setState(() => idSize = '2cun')),
+                onSelected: (_) =>
+                    _onParamChanged(() => idSize = '2cun')),
             ChoiceChip(
                 label: const Text('护照'),
                 selected: idSize == 'passport',
-                onSelected: (_) => setState(() => idSize = 'passport')),
+                onSelected: (_) =>
+                    _onParamChanged(() => idSize = 'passport')),
           ]),
           const SizedBox(height: 12),
           const Text('底色', style: TextStyle(fontSize: 13, color: ink2)),
@@ -3892,15 +5823,18 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
             ChoiceChip(
                 label: const Text('白底'),
                 selected: bgColor == 0xFFFFFFFF,
-                onSelected: (_) => setState(() => bgColor = 0xFFFFFFFF)),
+                onSelected: (_) =>
+                    _onParamChanged(() => bgColor = 0xFFFFFFFF)),
             ChoiceChip(
                 label: const Text('蓝底'),
                 selected: bgColor == 0xFF438EDB,
-                onSelected: (_) => setState(() => bgColor = 0xFF438EDB)),
+                onSelected: (_) =>
+                    _onParamChanged(() => bgColor = 0xFF438EDB)),
             ChoiceChip(
                 label: const Text('红底'),
                 selected: bgColor == 0xFFD94B4B,
-                onSelected: (_) => setState(() => bgColor = 0xFFD94B4B)),
+                onSelected: (_) =>
+                    _onParamChanged(() => bgColor = 0xFFD94B4B)),
           ]),
         ];
       case 'stitch':
@@ -3911,11 +5845,13 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
             ChoiceChip(
                 label: const Text('竖拼'),
                 selected: stitchVertical,
-                onSelected: (_) => setState(() => stitchVertical = true)),
+                onSelected: (_) =>
+                    _onParamChanged(() => stitchVertical = true)),
             ChoiceChip(
                 label: const Text('横拼'),
                 selected: !stitchVertical,
-                onSelected: (_) => setState(() => stitchVertical = false)),
+                onSelected: (_) =>
+                    _onParamChanged(() => stitchVertical = false)),
           ]),
         ];
       default:
