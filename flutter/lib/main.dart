@@ -52,12 +52,26 @@ class _JisoxmaoAppState extends State<JisoxmaoApp> with WidgetsBindingObserver {
     return MaterialApp(
       title: '极速喵',
       debugShowCheckedModeBanner: false,
+      // 锁定浅色，避免系统深色模式把输入框/勾选字色搞乱（安卓苹果观感不一致）
+      themeMode: ThemeMode.light,
       theme: ThemeData(
         useMaterial3: true,
+        brightness: Brightness.light,
         visualDensity: VisualDensity.compact,
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         scaffoldBackgroundColor: bg,
-        colorScheme: ColorScheme.fromSeed(seedColor: accent, primary: primary),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: accent,
+          primary: primary,
+          brightness: Brightness.light,
+        ),
+        checkboxTheme: CheckboxThemeData(
+          fillColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return accent;
+            return Colors.transparent;
+          }),
+          checkColor: const WidgetStatePropertyAll(Colors.white),
+        ),
       ),
       // 安卓「显示大小 / 字体大小」会把逻辑字号整体放大，设计稿无此缩放，
       // 首页卡片就会显得又高又挤。限制缩放后各机表现更接近设计稿。

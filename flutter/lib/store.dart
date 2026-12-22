@@ -382,7 +382,8 @@ class Store extends ChangeNotifier {
     if (id.isEmpty) return false;
     if (_wxApiRegistered && _wxRegisteredAppId == id) return true;
     try {
-      final ok = await _fluwx.registerApi(appId: id, doOnIOS: false);
+      // 安卓/苹果都注册，避免一端走 OpenSDK、一端只走中转页
+      final ok = await _fluwx.registerApi(appId: id, doOnIOS: true);
       _wxApiRegistered = ok;
       if (ok) _wxRegisteredAppId = id;
       return ok;
@@ -391,13 +392,16 @@ class Store extends ChangeNotifier {
     }
   }
 
-  /// 优先 OpenSDK 拉起小程序；失败再试 URL Link / 中转页
+  /// 优先 OpenSDK 拉起小程序；失败再走 App 内中转（两端同一路径）
   Future<bool> _openMpBySdk(Map<String, dynamic> data, String fallbackPath) async {
     final sdk = data['openSdk'];
     if (sdk is! Map) return false;
     final appId = (sdk['appId'] ?? '').toString().trim();
     final username = (sdk['username'] ?? '').toString().trim();
-    if (appId.isEmpty || username.isEmpty) return false;
+    // 原始 ID 须 gh_ 开头；误填开放平台 AppID 时两端 SDK，避免安卓/苹果行为分裂
+    if (appId.isEmpty || username.isEmpty || !username.startsWith('gh_')) {
+      return false;
+    }
     if (!await _ensureWxApi(appId)) return false;
     final installed = await _fluwx.isWeChatInstalled;
     if (!installed) {
@@ -420,67 +424,20 @@ class Store extends ChangeNotifier {
     }
   }
 
-  /// 打开微信小程序指定页面
+  /// 打开微信小程序指定页面（与轮播一致：优先 OpenSDK，否则 App 内中转，两端相同）
   Future<void> openMpPath(String path, {String? failTip}) async {
     final jump =
         path.trim().replaceFirst(RegExp(r'^/'), '').trim();
     final target = jump.isEmpty ? 'pages/index/index' : jump;
     show('正在打开微信小程序…');
-    String? apiTip;
     try {
       final data = await _api().get(
           '/api/config/mp-open-link?path=${Uri.encodeComponent(target)}');
-      final tipRaw = (data['tip'] ?? '').toString().trim();
-      apiTip = tipRaw.isEmpty ? null : tipRaw;
-
-      // 1) 开放平台 OpenSDK（官方 App ↔ 小程序路径）
       if (await _openMpBySdk(data, target)) return;
-
-      final blocked = data['blocked'] == true;
-      final seen = <String>{};
-      final candidates = <String>[];
-      for (final k in ['launch', 'url', 'bridge', 'openlink', 'fallback', 'plain']) {
-        final v = (data[k] ?? '').toString().trim();
-        if (v.isEmpty || !seen.add(v)) continue;
-        candidates.add(v);
-      }
-      candidates.sort((a, b) {
-        int rank(String s) {
-          if (s.startsWith('https://') || s.startsWith('http://')) return 0;
-          if (s.contains('mp-jump')) return 1;
-          if (s.startsWith('weixin://')) return 2;
-          return 3;
-        }
-        return rank(a).compareTo(rank(b));
-      });
-      if (!blocked) {
-        for (final raw in candidates) {
-          var open = raw;
-          if (open.startsWith('weixin://') && !open.contains('mp-jump')) {
-            final bridge = (data['bridge'] ?? '').toString().trim();
-            if (bridge.startsWith('http')) open = bridge;
-          }
-          final uri = Uri.tryParse(open);
-          if (uri == null) continue;
-          try {
-            final ok =
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-            if (ok) return;
-          } catch (_) {
-            /* try next */
-          }
-        }
-      }
     } catch (_) {
-      // 接口失败时走微信兜底
+      // 接口失败仍走中转页
     }
-    try {
-      await launchUrl(Uri.parse('weixin://'),
-          mode: LaunchMode.externalApplication);
-    } catch (_) {}
-    show(apiTip ??
-        failTip ??
-        '请在微信搜索「极速熊猫」小程序继续');
+    await openMpViaH5(target, title: '打开小程序');
   }
 
   void dismissLoginPrompt() {

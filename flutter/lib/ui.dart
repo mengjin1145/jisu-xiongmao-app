@@ -1196,11 +1196,21 @@ class _LegalAgreeRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        JellySwitch(
-          value: store.agreeLegal,
-          onChanged: (_) => store.toggleAgreeLegal(),
+        SizedBox(
+          width: 22,
+          height: 22,
+          child: Checkbox(
+            value: store.agreeLegal,
+            onChanged: (_) => store.toggleAgreeLegal(),
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+            side: const BorderSide(color: Color(0xFFC5CAD3), width: 1.5),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+            checkColor: Colors.white,
+          ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Expanded(
           child: Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1345,6 +1355,7 @@ class _FieldState extends State<Field> {
 InputDecoration _inputDeco(String hint, {Widget? suffix}) {
   return InputDecoration(
     hintText: hint,
+    hintStyle: const TextStyle(color: Color(0xFF9AA3AD), fontSize: 15),
     filled: true,
     fillColor: paper,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -2233,6 +2244,7 @@ class _HomeParseBoxState extends State<_HomeParseBox> {
                 label: '清空内容',
                 icon: Icons.delete_outline,
                 filled: false,
+                onDark: true,
                 onTap: store.clearLink,
               ),
               const SizedBox(width: 8),
@@ -2240,6 +2252,7 @@ class _HomeParseBoxState extends State<_HomeParseBox> {
                 label: '粘贴解析',
                 icon: Icons.content_paste_rounded,
                 filled: true,
+                onDark: true,
                 onTap: store.pasteAndParse,
               ),
             ],
@@ -2455,27 +2468,35 @@ class _ParseActionBtn extends StatelessWidget {
     required this.icon,
     required this.filled,
     required this.onTap,
+    this.onDark = false,
   });
   final String label;
   final IconData icon;
   final bool filled;
+  final bool onDark;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    // 深色解析区：清空用浅色描边按钮，避免白底深字看不清
+    final ghostFg = onDark ? const Color(0xB8FFFFFF) : ink2;
+    final ghostBorder =
+        onDark ? const Color(0x2EFFFFFF) : line;
     return Material(
-      color: filled ? accent : paper,
-      borderRadius: BorderRadius.circular(12),
+      color: filled
+          ? Colors.transparent
+          : (onDark ? Colors.transparent : paper),
+      borderRadius: BorderRadius.circular(999),
       elevation: 0,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(999),
         child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: filled ? null : Border.all(color: line),
+            borderRadius: BorderRadius.circular(999),
+            border: filled ? null : Border.all(color: ghostBorder),
             gradient: filled
                 ? const LinearGradient(
                     begin: Alignment.topCenter,
@@ -2486,7 +2507,7 @@ class _ParseActionBtn extends StatelessWidget {
             boxShadow: filled
                 ? [
                     BoxShadow(
-                      color: accent.withOpacity(0.28),
+                      color: accent.withOpacity(0.35),
                       blurRadius: 12,
                       offset: const Offset(0, 4),
                     )
@@ -2496,12 +2517,12 @@ class _ParseActionBtn extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 14, color: filled ? Colors.white : ink2),
+              Icon(icon, size: 13, color: filled ? Colors.white : ghostFg),
               const SizedBox(width: 5),
               Text(label,
                   style: TextStyle(
-                      color: filled ? Colors.white : ink2,
-                      fontSize: 13,
+                      color: filled ? Colors.white : ghostFg,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700)),
             ],
           ),
@@ -2759,13 +2780,15 @@ class _LinkFieldState extends State<_LinkField> with WidgetsBindingObserver {
       controller: controller,
       maxLines: 2,
       minLines: 2,
-      // 深色输入区：正文用浅色，避免粘贴后黑字看不见
+      // 深色输入区：白字 + 浅色占位（对齐设计稿）
       style: const TextStyle(
-          color: Color(0xFFF2F4F7), fontSize: 14, height: 1.45),
+          color: Colors.white, fontSize: 14, height: 1.45),
       cursorColor: accent,
+      keyboardAppearance: Brightness.dark,
       decoration: const InputDecoration(
         hintText: '粘贴视频链接到这里…',
-        hintStyle: TextStyle(color: Color(0xFF9AA3AD), fontSize: 14),
+        hintStyle: TextStyle(
+            color: Color(0x61FFFFFF), fontSize: 14, height: 1.45),
         border: InputBorder.none,
         isDense: true,
         contentPadding: EdgeInsets.zero,
