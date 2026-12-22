@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_gallery_saver/image_gallery_saver.dart';
@@ -224,51 +226,96 @@ Future<LocalToolResult> cropCenter(String path,
 }
 
 /// [mode] single=单条 / tile=平铺；[pos] br|bl|tr|tl|c；[opacity] 0~1。
+/// 用系统中文字体绘制（旧 arial24 不支持中文，水印会空白）。
 Future<LocalToolResult> watermarkImage(String path, String text,
     {String mode = 'single',
     String pos = 'br',
     double opacity = 0.7,
     bool saveGallery = true}) async {
-  final image = await _decode(path);
   final mark = text.trim().isEmpty ? '极速喵' : text.trim();
-  final font = img.arial24;
-  final alpha = (opacity.clamp(0.15, 1.0) * 255).round();
-  final shadowA = (alpha * 0.55).round().clamp(0, 255);
-  final fg = img.ColorRgba8(255, 255, 255, alpha);
-  final shadow = img.ColorRgba8(0, 0, 0, shadowA);
-  final tw = mark.length * 14;
-  const th = 24;
+  final raw = await File(path).readAsBytes();
+  final codec = await ui.instantiateImageCodec(raw);
+  final frame = await codec.getNextFrame();
+  final src = frame.image;
+  final w = src.width;
+  final h = src.height;
 
-  void paintAt(int x, int y) {
-    final px = x.clamp(0, image.width - 1);
-    final py = y.clamp(0, image.height - 1);
-    img.drawString(image, mark, font: font, x: px + 1, y: py + 1, color: shadow);
-    img.drawString(image, mark, font: font, x: px, y: py, color: fg);
+  // 字号随图宽缩放，保证预览和成图都看得清
+  final fontSize = (w / 18).clamp(22.0, 72.0);
+  final op = opacity.clamp(0.2, 1.0);
+
+  TextPainter makePainter(Color color, {Offset shadow = Offset.zero}) {
+    return TextPainter(
+      text: TextSpan(
+        text: mark,
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w700,
+          height: 1.1,
+          shadows: shadow == Offset.zero
+              ? null
+              : [
+                  Shadow(
+                    color: Colors.black.withOpacity(0.55 * op),
+                    offset: shadow,
+                    blurRadius: 2,
+                  ),
+                ],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 2,
+    )..layout(maxWidth: w * 0.9);
+  }
+
+  final measure = makePainter(Colors.white);
+  final tw = measure.width;
+  final th = measure.height;
+
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawImage(src, Offset.zero, Paint());
+
+  void paintAt(double x, double y) {
+    final painter = makePainter(
+      Colors.white.withOpacity(op),
+      shadow: const Offset(1.5, 1.5),
+    );
+    painter.paint(canvas, Offset(x, y));
   }
 
   if (mode == 'tile') {
-    final stepX = (tw + 48).clamp(80, 280);
-    final stepY = (th + 48).clamp(60, 200);
-    for (var y = -stepY; y < image.height + stepY; y += stepY) {
-      for (var x = -stepX; x < image.width + stepX; x += stepX) {
+    final stepX = (tw + fontSize * 1.6).clamp(80.0, w * 0.45);
+    final stepY = (th + fontSize * 1.4).clamp(60.0, h * 0.35);
+    for (var y = -stepY; y < h + stepY; y += stepY) {
+      for (var x = -stepX; x < w + stepX; x += stepX) {
         paintAt(x, y);
       }
     }
   } else {
+    const pad = 24.0;
     final point = switch (pos) {
-      'bl' => (24, image.height - th - 24),
-      'tr' => (image.width - tw - 24, 24),
-      'tl' => (24, 24),
-      'c' => (
-          ((image.width - tw) / 2).round(),
-          ((image.height - th) / 2).round()
-        ),
-      _ => (image.width - tw - 24, image.height - th - 24),
+      'bl' => Offset(pad, h - th - pad),
+      'tr' => Offset(w - tw - pad, pad),
+      'tl' => const Offset(pad, pad),
+      'c' => Offset((w - tw) / 2, (h - th) / 2),
+      _ => Offset(w - tw - pad, h - th - pad),
     };
-    paintAt(point.$1, point.$2);
+    paintAt(point.dx, point.dy);
   }
 
-  final bytes = Uint8List.fromList(img.encodeJpg(image, quality: 92));
+  final picture = recorder.endRecording();
+  final out = await picture.toImage(w, h);
+  final png = await out.toByteData(format: ui.ImageByteFormat.png);
+  src.dispose();
+  out.dispose();
+  if (png == null) throw Exception('水印绘制失败');
+
+  // PNG → JPG，体积更小
+  final decoded = img.decodeImage(png.buffer.asUint8List());
+  if (decoded == null) throw Exception('水印编码失败');
+  final bytes = Uint8List.fromList(img.encodeJpg(decoded, quality: 92));
   return _saveBytes(bytes, 'wm_${DateTime.now().millisecondsSinceEpoch}.jpg',
       saveGallery: saveGallery,
       message: saveGallery ? '已保存到相册' : '预览已更新');
@@ -303,24 +350,32 @@ Future<LocalToolResult> idPhoto(String path,
 }
 
 Future<LocalToolResult> stitchImages(List<String> paths,
-    {bool vertical = true, bool saveGallery = true}) async {
+    {bool vertical = true,
+    int gap = 16,
+    bool saveGallery = true}) async {
   if (paths.isEmpty) throw Exception('请先选择图片');
   final images = <img.Image>[];
   for (final p in paths) {
     images.add(await _decode(p));
   }
+  final space = gap.clamp(0, 120);
+  final gaps = images.length > 1 ? space * (images.length - 1) : 0;
+  final fill = img.ColorRgba8(255, 255, 255, 255);
   if (vertical) {
     final width = images.map((e) => e.width).reduce((a, b) => a > b ? a : b);
     final height = images.fold<int>(
-        0, (sum, e) => sum + ((e.height * width) / e.width).round());
+            0, (sum, e) => sum + ((e.height * width) / e.width).round()) +
+        gaps;
     final canvas = img.Image(width: width, height: height);
-    img.fill(canvas, color: img.ColorRgba8(255, 255, 255, 255));
+    img.fill(canvas, color: fill);
     var y = 0;
-    for (final src in images) {
+    for (var i = 0; i < images.length; i++) {
+      final src = images[i];
       final h = ((src.height * width) / src.width).round();
       final resized = img.copyResize(src, width: width, height: h);
       img.compositeImage(canvas, resized, dstY: y);
       y += h;
+      if (i < images.length - 1) y += space;
     }
     final bytes = Uint8List.fromList(img.encodeJpg(canvas, quality: 90));
     return _saveBytes(
@@ -330,15 +385,18 @@ Future<LocalToolResult> stitchImages(List<String> paths,
   }
   final height = images.map((e) => e.height).reduce((a, b) => a > b ? a : b);
   final width = images.fold<int>(
-      0, (sum, e) => sum + ((e.width * height) / e.height).round());
+          0, (sum, e) => sum + ((e.width * height) / e.height).round()) +
+      gaps;
   final canvas = img.Image(width: width, height: height);
-  img.fill(canvas, color: img.ColorRgba8(255, 255, 255, 255));
+  img.fill(canvas, color: fill);
   var x = 0;
-  for (final src in images) {
+  for (var i = 0; i < images.length; i++) {
+    final src = images[i];
     final w = ((src.width * height) / src.height).round();
     final resized = img.copyResize(src, width: w, height: height);
     img.compositeImage(canvas, resized, dstX: x);
     x += w;
+    if (i < images.length - 1) x += space;
   }
   final bytes = Uint8List.fromList(img.encodeJpg(canvas, quality: 90));
   return _saveBytes(

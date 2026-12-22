@@ -11,6 +11,7 @@ import 'api.dart';
 import 'cover_cache.dart';
 import 'store.dart';
 import 'in_app_web_page.dart';
+import 'mp_jump_page.dart';
 import 'motion_widgets.dart';
 import 'teleprompter_script_page.dart';
 import 'teleprompter_shoot_page.dart';
@@ -463,6 +464,7 @@ class _AppShellState extends State<AppShell> {
       'teleprompter_shoot' => TeleprompterShootPage(store: store),
       'messages' => MessagesPage(store: store),
       'webview' => InAppWebPage(store: store),
+      'mp-jump' => MpJumpPage(store: store),
       _ => HomePage(store: store),
     };
     return PopScope(
@@ -482,7 +484,8 @@ class _AppShellState extends State<AppShell> {
             builder: (context) {
               final showTab = store.route != 'login' &&
                   store.route != 'teleprompter_shoot' &&
-                  store.route != 'webview';
+                  store.route != 'webview' &&
+                  store.route != 'mp-jump';
               final bottomInset = MediaQuery.paddingOf(context).bottom;
               return Stack(
                 children: [
@@ -1328,6 +1331,8 @@ class _FieldState extends State<Field> {
             controller: controller,
             maxLines: widget.obscureText ? 1 : widget.maxLines,
             obscureText: widget.obscureText,
+            style: const TextStyle(color: ink, fontSize: 15),
+            cursorColor: accent,
             onChanged: widget.onChanged,
             decoration: _inputDeco(widget.hint, suffix: widget.suffix),
           ),
@@ -1354,6 +1359,32 @@ InputDecoration _inputDeco(String hint, {Widget? suffix}) {
     focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: accent, width: 1.5)),
+  );
+}
+
+/// 工具页选项芯片：强制深色字，避免 Material3 选中态字色看不见。
+Widget _toolChip({
+  required String label,
+  required bool selected,
+  required ValueChanged<bool> onSelected,
+}) {
+  return ChoiceChip(
+    label: Text(
+      label,
+      style: TextStyle(
+        color: selected ? accent : ink,
+        fontSize: 13,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      ),
+    ),
+    selected: selected,
+    onSelected: onSelected,
+    selectedColor: accentSoft,
+    backgroundColor: paper,
+    side: BorderSide(color: selected ? accent.withOpacity(0.45) : line),
+    showCheckmark: false,
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.compact,
   );
 }
 
@@ -1550,11 +1581,18 @@ class _HomeCarouselState extends State<HomeCarousel> {
             detail: (remote[i]['detail'] ?? '').toString(),
             linkType: (remote[i]['linkType'] ?? 'none').toString(),
             link: (remote[i]['link'] ?? '').toString(),
-            onTap: () => _showCarouselDetail(
-              context,
-              remote[i],
-              colors: _fallbackColors[i % _fallbackColors.length],
-            ),
+            onTap: () {
+              final lt = (remote[i]['linkType'] ?? 'none').toString();
+              if (lt == 'mp') {
+                widget.store.openCarouselLink(remote[i]);
+                return;
+              }
+              _showCarouselDetail(
+                context,
+                remote[i],
+                colors: _fallbackColors[i % _fallbackColors.length],
+              );
+            },
           ),
       ];
     }
@@ -1779,11 +1817,7 @@ class _HomeCarouselState extends State<HomeCarousel> {
                                   ),
                                   onPressed: () {
                                     Navigator.of(ctx).pop();
-                                    if (linkType == 'mp') {
-                                      _confirmOpenMp(context, item);
-                                    } else {
-                                      widget.store.openCarouselLink(item);
-                                    }
+                                    widget.store.openCarouselLink(item);
                                   },
                                   child: Text(actionLabel),
                                 ),
@@ -1815,77 +1849,6 @@ class _HomeCarouselState extends State<HomeCarousel> {
               ),
             ),
           ),
-        );
-      },
-    );
-  }
-
-  Future<void> _confirmOpenMp(
-      BuildContext context, Map<String, dynamic> item) async {
-    final title = (item['title'] ?? '').toString().trim();
-    final path = (item['link'] ?? '').toString().trim();
-    final jump = path.isEmpty ? 'pages/index/index' : path;
-    final name = title.isEmpty ? '极速熊猫' : title;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: accentSoft,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: const Text(
-                  '微信小程序',
-                  style: TextStyle(
-                    color: accent,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '打开「$name」',
-                style:
-                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-              ),
-            ],
-          ),
-          content: Text(
-            '将先打开页面，再进入微信小程序。若未自动跳转，请在页面里点「打开小程序」，或微信搜索「极速熊猫」。',
-            style: const TextStyle(color: ink2, fontSize: 13, height: 1.55),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('取消', style: TextStyle(color: ink2)),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: accent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                widget.store.openCarouselLink({
-                  ...item,
-                  'linkType': 'mp',
-                  'link': jump,
-                });
-              },
-              child: const Text('继续'),
-            ),
-          ],
         );
       },
     );
@@ -2796,7 +2759,9 @@ class _LinkFieldState extends State<_LinkField> with WidgetsBindingObserver {
       controller: controller,
       maxLines: 2,
       minLines: 2,
-      style: const TextStyle(color: ink, fontSize: 14, height: 1.45),
+      // 深色输入区：正文用浅色，避免粘贴后黑字看不见
+      style: const TextStyle(
+          color: Color(0xFFF2F4F7), fontSize: 14, height: 1.45),
       cursorColor: accent,
       decoration: const InputDecoration(
         hintText: '粘贴视频链接到这里…',
@@ -3968,17 +3933,6 @@ class SettingsPage extends StatelessWidget {
             ),
           ]),
           _settingsGroup([
-            _settingsRow(
-              '卡密兑换',
-              store.loggedIn ? '' : '登录后兑换',
-              () {
-                if (!store.loggedIn) {
-                  store.openLogin();
-                  return;
-                }
-                store.openRedeem();
-              },
-            ),
             _settingsRow('隐私保护指引', '',
                 () => store.openDoc('legal.privacy', '隐私保护指引')),
             _settingsRow('用户服务协议', '',
@@ -6147,7 +6101,11 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
   int quality = 70;
   String format = 'jpg';
   int width = 1080;
+  /// null=按宽度等比；有值则按手动高度出图
+  int? heightPx;
+  bool resizeKeepRatio = true;
   int rotate = 90;
+  int stitchGap = 16;
   String watermark = '极速喵';
   /// single | tile
   String wmMode = 'single';
@@ -6259,8 +6217,12 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
         compressImage(path, quality: quality, saveGallery: saveGallery),
       'convert' =>
         convertImage(path, format, saveGallery: saveGallery),
-      'resize' =>
-        resizeImage(path, width: width, saveGallery: saveGallery),
+      'resize' => resizeImage(
+            path,
+            width: width,
+            height: resizeKeepRatio ? null : heightPx,
+            saveGallery: saveGallery,
+          ),
       'crop' => rotate == 0
           ? cropCenter(path, saveGallery: saveGallery)
           : rotateImage(path, rotate, saveGallery: saveGallery),
@@ -6289,7 +6251,9 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
           saveGallery: saveGallery,
         ),
       'stitch' => stitchImages(files.map((e) => e.path).toList(),
-          vertical: stitchVertical, saveGallery: saveGallery),
+          vertical: stitchVertical,
+          gap: stitchGap,
+          saveGallery: saveGallery),
       _ => throw Exception('未知工具'),
     };
   }
@@ -6301,6 +6265,8 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
       quality = 70;
       format = 'jpg';
       width = 1080;
+      heightPx = null;
+      resizeKeepRatio = true;
       rotate = 90;
       watermark = '极速喵';
       wmMode = 'single';
@@ -6309,6 +6275,7 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
       idSize = '1cun';
       bgColor = 0xFFFFFFFF;
       stitchVertical = true;
+      stitchGap = 16;
       previewing = false;
       savedDone = false;
       // 效果侧直接回到原图，不自动再套一层处理
@@ -6899,8 +6866,8 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
             for (final f in ['jpg', 'png', 'webp'])
-              ChoiceChip(
-                  label: Text(f.toUpperCase()),
+              _toolChip(
+                  label: f.toUpperCase(),
                   selected: format == f,
                   onSelected: (_) =>
                       _onParamChanged(() => format = f)),
@@ -6913,10 +6880,51 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
         ];
       case 'resize':
         return [
-          Text('目标宽度 $width px（高度等比）',
+          const Text('尺寸', style: TextStyle(fontSize: 13, color: ink2)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            _toolChip(
+                label: '等比缩放',
+                selected: resizeKeepRatio,
+                onSelected: (_) =>
+                    _onParamChanged(() => resizeKeepRatio = true)),
+            _toolChip(
+                label: '自由宽高',
+                selected: !resizeKeepRatio,
+                onSelected: (_) => _onParamChanged(() {
+                      resizeKeepRatio = false;
+                      heightPx ??= (width * 9 / 16).round().clamp(100, 8000);
+                    })),
+          ]),
+          const SizedBox(height: 12),
+          Field(
+              label: '宽度（px）',
+              value: '$width',
+              hint: '例如 1080',
+              onChanged: (v) {
+                final n = int.tryParse(v.trim());
+                if (n == null) return;
+                width = n.clamp(50, 8000);
+                _schedulePreview();
+              }),
+          if (!resizeKeepRatio)
+            Field(
+                label: '高度（px）',
+                value: '${heightPx ?? (width * 9 / 16).round()}',
+                hint: '例如 1920',
+                onChanged: (v) {
+                  final n = int.tryParse(v.trim());
+                  if (n == null) return;
+                  heightPx = n.clamp(50, 8000);
+                  _schedulePreview();
+                }),
+          Text(
+              resizeKeepRatio
+                  ? '也可拖动：宽度 $width px（高度等比）'
+                  : '也可拖动：宽度 $width × 高度 ${heightPx ?? '-'} px',
               style: const TextStyle(fontSize: 13, color: ink2)),
           Slider(
-              value: width.toDouble(),
+              value: width.toDouble().clamp(200, 3000),
               min: 200,
               max: 3000,
               divisions: 28,
@@ -6929,16 +6937,16 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
           const Text('操作', style: TextStyle(fontSize: 13, color: ink2)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
-            ChoiceChip(
-                label: const Text('居中裁方'),
+            _toolChip(
+                label: '居中裁方',
                 selected: rotate == 0,
                 onSelected: (_) => _onParamChanged(() => rotate = 0)),
-            ChoiceChip(
-                label: const Text('旋转 90°'),
+            _toolChip(
+                label: '旋转 90°',
                 selected: rotate == 90,
                 onSelected: (_) => _onParamChanged(() => rotate = 90)),
-            ChoiceChip(
-                label: const Text('旋转 180°'),
+            _toolChip(
+                label: '旋转 180°',
                 selected: rotate == 180,
                 onSelected: (_) => _onParamChanged(() => rotate = 180)),
           ]),
@@ -6957,13 +6965,13 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
           const Text('水印方式', style: TextStyle(fontSize: 13, color: ink2)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
-            ChoiceChip(
-                label: const Text('单条'),
+            _toolChip(
+                label: '单条',
                 selected: wmMode == 'single',
                 onSelected: (_) =>
                     _onParamChanged(() => wmMode = 'single')),
-            ChoiceChip(
-                label: const Text('平铺'),
+            _toolChip(
+                label: '平铺',
                 selected: wmMode == 'tile',
                 onSelected: (_) =>
                     _onParamChanged(() => wmMode = 'tile')),
@@ -6980,8 +6988,8 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
                 ('tl', '左上'),
                 ('c', '居中'),
               ])
-                ChoiceChip(
-                    label: Text(e.$2),
+                _toolChip(
+                    label: e.$2,
                     selected: wmPos == e.$1,
                     onSelected: (_) =>
                         _onParamChanged(() => wmPos = e.$1)),
@@ -7003,18 +7011,18 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
           const Text('规格', style: TextStyle(fontSize: 13, color: ink2)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
-            ChoiceChip(
-                label: const Text('一寸'),
+            _toolChip(
+                label: '一寸',
                 selected: idSize == '1cun',
                 onSelected: (_) =>
                     _onParamChanged(() => idSize = '1cun')),
-            ChoiceChip(
-                label: const Text('二寸'),
+            _toolChip(
+                label: '二寸',
                 selected: idSize == '2cun',
                 onSelected: (_) =>
                     _onParamChanged(() => idSize = '2cun')),
-            ChoiceChip(
-                label: const Text('护照'),
+            _toolChip(
+                label: '护照',
                 selected: idSize == 'passport',
                 onSelected: (_) =>
                     _onParamChanged(() => idSize = 'passport')),
@@ -7023,18 +7031,18 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
           const Text('底色', style: TextStyle(fontSize: 13, color: ink2)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
-            ChoiceChip(
-                label: const Text('白底'),
+            _toolChip(
+                label: '白底',
                 selected: bgColor == 0xFFFFFFFF,
                 onSelected: (_) =>
                     _onParamChanged(() => bgColor = 0xFFFFFFFF)),
-            ChoiceChip(
-                label: const Text('蓝底'),
+            _toolChip(
+                label: '蓝底',
                 selected: bgColor == 0xFF438EDB,
                 onSelected: (_) =>
                     _onParamChanged(() => bgColor = 0xFF438EDB)),
-            ChoiceChip(
-                label: const Text('红底'),
+            _toolChip(
+                label: '红底',
                 selected: bgColor == 0xFFD94B4B,
                 onSelected: (_) =>
                     _onParamChanged(() => bgColor = 0xFFD94B4B)),
@@ -7045,17 +7053,28 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
           const Text('拼接方向', style: TextStyle(fontSize: 13, color: ink2)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
-            ChoiceChip(
-                label: const Text('竖拼'),
+            _toolChip(
+                label: '竖拼',
                 selected: stitchVertical,
                 onSelected: (_) =>
                     _onParamChanged(() => stitchVertical = true)),
-            ChoiceChip(
-                label: const Text('横拼'),
+            _toolChip(
+                label: '横拼',
                 selected: !stitchVertical,
                 onSelected: (_) =>
                     _onParamChanged(() => stitchVertical = false)),
           ]),
+          const SizedBox(height: 12),
+          Text('图间距 $stitchGap px',
+              style: const TextStyle(fontSize: 13, color: ink2)),
+          Slider(
+              value: stitchGap.toDouble(),
+              min: 0,
+              max: 48,
+              divisions: 24,
+              activeColor: accent,
+              onChanged: (v) =>
+                  _onParamChanged(() => stitchGap = v.round())),
         ];
       default:
         return [

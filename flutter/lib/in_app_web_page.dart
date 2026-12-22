@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import 'app_web_engine.dart';
 import 'store.dart';
 import 'ui.dart';
 
@@ -15,81 +16,114 @@ class InAppWebPage extends StatefulWidget {
 }
 
 class _InAppWebPageState extends State<InAppWebPage> {
-  late final WebViewController _controller;
   var _loading = true;
   var _progress = 0;
   String _title = '';
   String _urlHost = '';
+  String _boundUrl = '';
 
   Store get store => widget.store;
+  WebViewController get _controller => AppWebEngine.controller;
 
   @override
   void initState() {
     super.initState();
-    final raw = store.webUrl.trim();
-    final uri = Uri.tryParse(raw) ?? Uri.parse('about:blank');
-    _title = store.webTitle.trim().isNotEmpty ? store.webTitle.trim() : uri.host;
-    _urlHost = uri.host.isNotEmpty ? uri.host : raw;
+    store.addListener(_onStore);
+    _bindChrome();
+    _applyUrl(force: true);
+  }
 
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFFF3F4F6))
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onNavigationRequest: (req) async {
-            final u = req.url.trim();
-            // H5 中转页唤起微信：交给系统/微信，不拦在 WebView 里
-            if (u.startsWith('weixin://') ||
-                u.startsWith('wechat://') ||
-                u.startsWith('wxminiprog://')) {
-              try {
-                await launchUrl(Uri.parse(u),
-                    mode: LaunchMode.externalApplication);
-              } catch (_) {
-                if (mounted) store.show('请安装微信后重试');
-              }
-              return NavigationDecision.prevent;
-            }
-            return NavigationDecision.navigate;
-          },
-          onProgress: (p) {
-            if (!mounted) return;
-            setState(() {
-              _progress = p;
-              _loading = p < 100;
-            });
-          },
-          onPageStarted: (url) {
-            if (!mounted) return;
-            final u = Uri.tryParse(url);
-            setState(() {
-              _loading = true;
-              if (u != null && u.host.isNotEmpty) _urlHost = u.host;
-            });
-          },
-          onPageFinished: (url) async {
-            if (!mounted) return;
-            String pageTitle = '';
+  @override
+  void dispose() {
+    store.removeListener(_onStore);
+    // 清空回调，避免 park/下一次加载时打到已销毁 State
+    _controller.setNavigationDelegate(NavigationDelegate());
+    AppWebEngine.park();
+    super.dispose();
+  }
+
+  void _onStore() {
+    if (!mounted) return;
+    if (store.route != 'webview') return;
+    final next = store.webUrl.trim();
+    if (next.isNotEmpty && next != _boundUrl) {
+      _applyUrl(force: true);
+    }
+  }
+
+  void _bindChrome() {
+    _controller.setNavigationDelegate(
+      NavigationDelegate(
+        onNavigationRequest: (req) async {
+          final u = req.url.trim();
+          if (u.startsWith('weixin://') ||
+              u.startsWith('wechat://') ||
+              u.startsWith('wxminiprog://')) {
             try {
-              pageTitle = (await _controller.getTitle())?.trim() ?? '';
-            } catch (_) {}
-            final u = Uri.tryParse(url);
-            setState(() {
-              _loading = false;
-              _progress = 100;
-              if (pageTitle.isNotEmpty) _title = pageTitle;
-              if (u != null && u.host.isNotEmpty) _urlHost = u.host;
-            });
-          },
-          onWebResourceError: (_) {
-            if (!mounted) return;
-            setState(() {
-              _loading = false;
-            });
-          },
-        ),
-      )
-      ..loadRequest(uri);
+              await launchUrl(Uri.parse(u),
+                  mode: LaunchMode.externalApplication);
+            } catch (_) {
+              if (mounted) store.show('请安装微信后重试');
+            }
+            return NavigationDecision.prevent;
+          }
+          return NavigationDecision.navigate;
+        },
+        onProgress: (p) {
+          if (!mounted) return;
+          setState(() {
+            _progress = p;
+            _loading = p < 100;
+          });
+        },
+        onPageStarted: (url) {
+          if (!mounted) return;
+          final u = Uri.tryParse(url);
+          setState(() {
+            _loading = true;
+            _progress = 0;
+            if (u != null && u.host.isNotEmpty) _urlHost = u.host;
+          });
+        },
+        onPageFinished: (url) async {
+          if (!mounted) return;
+          String pageTitle = '';
+          try {
+            pageTitle = (await _controller.getTitle())?.trim() ?? '';
+          } catch (_) {}
+          final u = Uri.tryParse(url);
+          if (!mounted) return;
+          setState(() {
+            _loading = false;
+            _progress = 100;
+            if (pageTitle.isNotEmpty && pageTitle != 'about:blank') {
+              _title = pageTitle;
+            }
+            if (u != null && u.host.isNotEmpty) _urlHost = u.host;
+          });
+        },
+        onWebResourceError: (_) {
+          if (!mounted) return;
+          setState(() => _loading = false);
+        },
+      ),
+    );
+  }
+
+  Future<void> _applyUrl({bool force = false}) async {
+    final raw = store.webUrl.trim();
+    final uri = Uri.tryParse(raw);
+    _boundUrl = raw;
+    setState(() {
+      _loading = true;
+      _progress = 0;
+      _title = store.webTitle.trim().isNotEmpty
+          ? store.webTitle.trim()
+          : (uri?.host.isNotEmpty == true ? uri!.host : '网页');
+      _urlHost = uri?.host.isNotEmpty == true ? uri!.host : raw;
+    });
+    _bindChrome();
+    await AppWebEngine.load(raw, force: force);
   }
 
   Future<void> _reload() async {
@@ -154,7 +188,7 @@ class _InAppWebPageState extends State<InAppWebPage> {
         Expanded(
           child: ColoredBox(
             color: const Color(0xFFF3F4F6),
-            child: WebViewWidget(controller: _controller),
+            child: AppWebEngine.buildWidget(),
           ),
         ),
         Container(

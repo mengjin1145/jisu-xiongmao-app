@@ -83,6 +83,10 @@ class Store extends ChangeNotifier {
   /// 应用内打开外链
   String webUrl = '';
   String webTitle = '';
+  /// 轮播等：App 内中转进小程序（不加载远程 HTML，避免证书/无法访问）
+  String mpJumpPath = '';
+  String mpJumpTitle = '';
+  String mpJumpWxUrl = '';
   String teleprompterScript = '';
   double teleprompterFontSize = 28;
   double teleprompterSpeed = 40;
@@ -322,6 +326,11 @@ class Store extends ChangeNotifier {
     webTitle = (title ?? '').trim().isNotEmpty
         ? title!.trim()
         : (uri.host.isNotEmpty ? uri.host : '网页');
+    // 已在网页页时只换地址，避免整页重建
+    if (route == 'webview') {
+      notifyListeners();
+      return;
+    }
     go('webview');
   }
 
@@ -1999,7 +2008,7 @@ class Store extends ChangeNotifier {
     return false;
   }
 
-  /// 轮播跳小程序：先开 H5 中转页，再进微信（不走 OpenSDK，规避企业未开通）
+  /// 轮播跳小程序：App 内中转页再唤起微信（不走远程 HTML / 浏览器 / OpenSDK）
   Future<void> openMpViaH5(String path, {String? title}) async {
     final jump = path.trim().replaceFirst(RegExp(r'^/'), '').trim();
     final target = jump.isEmpty ? 'pages/index/index' : jump;
@@ -2007,28 +2016,29 @@ class Store extends ChangeNotifier {
     try {
       final data = await _api().get(
           '/api/config/mp-open-link?path=${Uri.encodeComponent(target)}');
-      String h5 = '';
-      for (final k in ['url', 'bridge', 'launch']) {
-        final v = (data[k] ?? '').toString().trim();
-        if (v.startsWith('http://') || v.startsWith('https://')) {
-          h5 = v;
-          break;
+      var wx = (data['openlink'] ?? data['plain'] ?? '').toString().trim();
+      if (!wx.startsWith('weixin://')) {
+        // 从 bridge/launch 的 ?u= 里取出 weixin 链
+        for (final k in ['bridge', 'launch', 'url']) {
+          final v = (data[k] ?? '').toString().trim();
+          if (!v.startsWith('http')) continue;
+          final u = Uri.tryParse(v)?.queryParameters['u']?.trim() ?? '';
+          if (u.startsWith('weixin://')) {
+            wx = u;
+            break;
+          }
         }
       }
-      if (h5.isEmpty) {
-        final wx = (data['openlink'] ?? data['plain'] ?? '').toString().trim();
-        if (wx.startsWith('weixin://')) {
-          h5 =
-              'https://api.dcyzq.cn/mp-jump.html?u=${Uri.encodeComponent(wx)}';
-        }
-      }
-      if (h5.isEmpty) {
-        final tip = (data['tip'] ?? '').toString().trim();
-        show(tip.isEmpty ? '请在微信搜索「极速熊猫」小程序' : tip);
-        return;
+      if (wx.isEmpty) {
+        // 最后兜底：拼明文 scheme（与后端 plain 一致）
+        wx =
+            'weixin://dl/business/?appid=wx71c371aed813e71d&path=${Uri.encodeComponent(target)}&env_version=release';
       }
       final t = (title ?? '').trim();
-      await openInAppWeb(h5, title: t.isEmpty ? '打开小程序' : t);
+      mpJumpPath = target;
+      mpJumpTitle = t.isEmpty ? '打开小程序' : t;
+      mpJumpWxUrl = wx;
+      go('mp-jump');
     } catch (_) {
       show('暂时无法打开，请在微信搜索「极速熊猫」');
     }
