@@ -18,10 +18,6 @@ jobs:
     defaults:
       run:
         working-directory: flutter
-    env:
-      # 与本机 pubspec.lock 源一致（flutter-io.cn）
-      PUB_HOSTED_URL: https://pub.flutter-io.cn
-      FLUTTER_STORAGE_BASE_URL: https://storage.flutter-io.cn
 
     steps:
       - name: Checkout
@@ -38,10 +34,8 @@ jobs:
         run: flutter doctor -v
 
       - name: Flutter pub get
+        # 钉 Flutter 3.24.5，避免稳定版过新拉到不兼容的 video_player_avfoundation
         run: flutter pub get
-
-      - name: Precache iOS artifacts
-        run: flutter precache --ios
 
       - name: Install CocoaPods
         run: |
