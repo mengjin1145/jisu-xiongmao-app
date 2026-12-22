@@ -1999,13 +1999,52 @@ class Store extends ChangeNotifier {
     return false;
   }
 
-  /// 详情弹窗内按钮：应用内页 / 外链（应用内打开）/ 小程序。
+  /// 轮播跳小程序：先开 H5 中转页，再进微信（不走 OpenSDK，规避企业未开通）
+  Future<void> openMpViaH5(String path, {String? title}) async {
+    final jump = path.trim().replaceFirst(RegExp(r'^/'), '').trim();
+    final target = jump.isEmpty ? 'pages/index/index' : jump;
+    show('正在打开…');
+    try {
+      final data = await _api().get(
+          '/api/config/mp-open-link?path=${Uri.encodeComponent(target)}');
+      String h5 = '';
+      for (final k in ['url', 'bridge', 'launch']) {
+        final v = (data[k] ?? '').toString().trim();
+        if (v.startsWith('http://') || v.startsWith('https://')) {
+          h5 = v;
+          break;
+        }
+      }
+      if (h5.isEmpty) {
+        final wx = (data['openlink'] ?? data['plain'] ?? '').toString().trim();
+        if (wx.startsWith('weixin://')) {
+          h5 =
+              'https://api.dcyzq.cn/mp-jump.html?u=${Uri.encodeComponent(wx)}';
+        }
+      }
+      if (h5.isEmpty) {
+        final tip = (data['tip'] ?? '').toString().trim();
+        show(tip.isEmpty ? '请在微信搜索「极速熊猫」小程序' : tip);
+        return;
+      }
+      final t = (title ?? '').trim();
+      await openInAppWeb(h5, title: t.isEmpty ? '打开小程序' : t);
+    } catch (_) {
+      show('暂时无法打开，请在微信搜索「极速熊猫」');
+    }
+  }
+
+  /// 详情弹窗内按钮：应用内页 / 外链（应用内打开）/ 小程序（经 H5）。
   Future<void> openCarouselLink(Map<String, dynamic> item) async {
     final linkType = (item['linkType'] ?? 'none').toString();
     final link = (item['link'] ?? '').toString().trim();
     if (linkType == 'none') return;
     if (linkType == 'mp') {
-      await openMpPath(link.isEmpty ? 'pages/index/index' : link);
+      final title = (item['title'] ?? '').toString().trim();
+      await openMpViaH5(
+        link.isEmpty ? 'pages/index/index' : link,
+        title: title.isEmpty ? null : title,
+      );
       return;
     }
     if (link.isEmpty) return;

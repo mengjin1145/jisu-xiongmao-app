@@ -1860,7 +1860,7 @@ class _HomeCarouselState extends State<HomeCarousel> {
             ],
           ),
           content: Text(
-            '将跳转微信小程序继续使用。若未自动打开，请手动进入「极速熊猫」小程序。',
+            '将先打开页面，再进入微信小程序。若未自动跳转，请在页面里点「打开小程序」，或微信搜索「极速熊猫」。',
             style: const TextStyle(color: ink2, fontSize: 13, height: 1.55),
           ),
           actions: [
@@ -1883,7 +1883,7 @@ class _HomeCarouselState extends State<HomeCarousel> {
                   'link': jump,
                 });
               },
-              child: const Text('打开小程序'),
+              child: const Text('继续'),
             ),
           ],
         );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'store.dart';
@@ -35,6 +36,22 @@ class _InAppWebPageState extends State<InAppWebPage> {
       ..setBackgroundColor(const Color(0xFFF3F4F6))
       ..setNavigationDelegate(
         NavigationDelegate(
+          onNavigationRequest: (req) async {
+            final u = req.url.trim();
+            // H5 中转页唤起微信：交给系统/微信，不拦在 WebView 里
+            if (u.startsWith('weixin://') ||
+                u.startsWith('wechat://') ||
+                u.startsWith('wxminiprog://')) {
+              try {
+                await launchUrl(Uri.parse(u),
+                    mode: LaunchMode.externalApplication);
+              } catch (_) {
+                if (mounted) store.show('请安装微信后重试');
+              }
+              return NavigationDecision.prevent;
+            }
+            return NavigationDecision.navigate;
+          },
           onProgress: (p) {
             if (!mounted) return;
             setState(() {
