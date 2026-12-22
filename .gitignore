@@ -10,6 +10,10 @@
 **/.gradle/
 **/local.properties
 
+# 后端只留本机/服务器，不进公开仓库
+/houduan/
+/backend/
+
 # env & secrets
 **/.env
 **/.env.*
