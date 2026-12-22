@@ -26,6 +26,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.24.5'
           channel: stable
           cache: true
 
@@ -33,26 +34,15 @@ jobs:
         run: flutter doctor -v
 
       - name: Flutter pub get
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Precache iOS artifacts
         run: flutter precache --ios
 
-      - name: Show Flutter podspec requirement
-        run: |
-          ls -la ios/Flutter || true
-          find "$(dirname "$(which flutter)")/../.." -name "Flutter.podspec" 2>/dev/null | head -5 || true
-          PODSPEC=$(find "$FLUTTER_ROOT" -path "*/bin/cache/artifacts/engine/ios*/Flutter.podspec" 2>/dev/null | head -1)
-          if [ -n "$PODSPEC" ]; then
-            echo "PODSPEC=$PODSPEC"
-            cat "$PODSPEC"
-          fi
-
       - name: Install CocoaPods
         run: |
           cd ios
-          pod repo update
-          pod install --verbose
+          pod install
 
       - name: Build iOS (no codesign)
         run: flutter build ios --release --no-codesign
