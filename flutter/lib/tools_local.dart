@@ -38,6 +38,19 @@ Future<img.Image> _decode(String path) async {
   return img.bakeOrientation(decoded);
 }
 
+/// 读取图片像素宽高；失败返回 null。
+Future<({int width, int height})?> imagePixelSize(String path) async {
+  try {
+    final bytes = await File(path).readAsBytes();
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) return null;
+    final baked = img.bakeOrientation(decoded);
+    return (width: baked.width, height: baked.height);
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<void> _saveToGallery(String path) async {
   final isVideo = path.toLowerCase().endsWith('.mp4') ||
       path.toLowerCase().endsWith('.mov');
@@ -210,18 +223,51 @@ Future<LocalToolResult> cropCenter(String path,
       message: saveGallery ? '已保存到相册' : '预览已更新');
 }
 
+/// [mode] single=单条 / tile=平铺；[pos] br|bl|tr|tl|c；[opacity] 0~1。
 Future<LocalToolResult> watermarkImage(String path, String text,
-    {bool saveGallery = true}) async {
+    {String mode = 'single',
+    String pos = 'br',
+    double opacity = 0.7,
+    bool saveGallery = true}) async {
   final image = await _decode(path);
   final mark = text.trim().isEmpty ? '极速喵' : text.trim();
   final font = img.arial24;
+  final alpha = (opacity.clamp(0.15, 1.0) * 255).round();
+  final shadowA = (alpha * 0.55).round().clamp(0, 255);
+  final fg = img.ColorRgba8(255, 255, 255, alpha);
+  final shadow = img.ColorRgba8(0, 0, 0, shadowA);
   final tw = mark.length * 14;
-  final x = (image.width - tw - 24).clamp(8, image.width - 8);
-  final y = (image.height - 40).clamp(8, image.height - 8);
-  img.drawString(image, mark,
-      font: font, x: x, y: y, color: img.ColorRgba8(255, 255, 255, 200));
-  img.drawString(image, mark,
-      font: font, x: x + 1, y: y + 1, color: img.ColorRgba8(0, 0, 0, 120));
+  const th = 24;
+
+  void paintAt(int x, int y) {
+    final px = x.clamp(0, image.width - 1);
+    final py = y.clamp(0, image.height - 1);
+    img.drawString(image, mark, font: font, x: px + 1, y: py + 1, color: shadow);
+    img.drawString(image, mark, font: font, x: px, y: py, color: fg);
+  }
+
+  if (mode == 'tile') {
+    final stepX = (tw + 48).clamp(80, 280);
+    final stepY = (th + 48).clamp(60, 200);
+    for (var y = -stepY; y < image.height + stepY; y += stepY) {
+      for (var x = -stepX; x < image.width + stepX; x += stepX) {
+        paintAt(x, y);
+      }
+    }
+  } else {
+    final point = switch (pos) {
+      'bl' => (24, image.height - th - 24),
+      'tr' => (image.width - tw - 24, 24),
+      'tl' => (24, 24),
+      'c' => (
+          ((image.width - tw) / 2).round(),
+          ((image.height - th) / 2).round()
+        ),
+      _ => (image.width - tw - 24, image.height - th - 24),
+    };
+    paintAt(point.$1, point.$2);
+  }
+
   final bytes = Uint8List.fromList(img.encodeJpg(image, quality: 92));
   return _saveBytes(bytes, 'wm_${DateTime.now().millisecondsSinceEpoch}.jpg',
       saveGallery: saveGallery,

@@ -1,4 +1,4 @@
-package com.jisuxiongmao.jisuxiongmao
+package com.jisuxiongmao
 
 import io.flutter.embedding.android.FlutterActivity
 

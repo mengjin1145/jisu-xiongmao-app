@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:fluwx/fluwx.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -31,13 +32,23 @@ class Store extends ChangeNotifier {
   final AppUpdateService _appUpdate = AppUpdateService();
   final StatsHeartbeat _stats = StatsHeartbeat();
   final AppNoticeStore _noticeStore = AppNoticeStore();
+  /// 有新版本可更新（点「稍后」后仍保留，供首页条 / 设置入口）
+  AppUpdateInfo? availableUpdate;
+  /// 触发更新弹窗；点「稍后」会清空，不等于没有更新
   AppUpdateInfo? updatePrompt;
   /// 当前更新弹窗是否强制（低于后台 minVersionCode）
   bool updateForce = false;
   bool updateDownloading = false;
   double updateProgress = 0;
-  String appVersionLabel = 'v1.0.2';
+  /// 本会话已点「稍后」：隐藏首页黄条，设置里仍显示「有更新」
+  bool updateBannerDismissed = false;
+  String appVersionLabel = 'v1.0.4';
 
+  bool get hasAvailableUpdate => availableUpdate != null;
+  bool get showUpdateBanner =>
+      availableUpdate != null && !updateBannerDismissed;
+
+  List<AppNotice> notices = [];
   AppNotice? notice;
   AppNotice? noticePrompt;
   bool noticeBannerVisible = false;
@@ -51,6 +62,8 @@ class Store extends ChangeNotifier {
   String password = '';
   String password2 = '';
   String inviteInput = '';
+  /// 卡密兑换输入
+  String redeemCode = '';
   /// code=验证码登录 | password=密码登录 | reset=找回密码
   String authTab = 'code';
   /// 登录前须勾选用户协议与隐私政策（默认已勾选，可取消）
@@ -61,6 +74,12 @@ class Store extends ChangeNotifier {
   String docKey = '';
   String toolId = '';
   String toolTitle = '';
+  /// 打开工具页时预载入的本地图片路径（如压缩完成后带入转换/改尺寸）
+  String? toolSeedPath;
+  /// 当前工具图是否来自压缩结果
+  bool toolFromCompress = false;
+  /// 工具页内切换（压缩→转换/改尺寸）的返回栈
+  final List<Map<String, String?>> _toolStack = [];
   /// 应用内打开外链
   String webUrl = '';
   String webTitle = '';
@@ -231,6 +250,43 @@ class Store extends ChangeNotifier {
     go('bind-email');
   }
 
+  void openRedeem() {
+    if (!loggedIn) {
+      openLogin();
+      return;
+    }
+    redeemCode = '';
+    go('redeem');
+  }
+
+  /// 卡密兑换会员
+  Future<void> redeemVip() async {
+    if (!loggedIn) {
+      openLogin();
+      return;
+    }
+    final code = redeemCode.trim();
+    if (code.isEmpty) {
+      show('请输入卡密');
+      return;
+    }
+    await _run(() async {
+      final data = await _api().post('/api/user/redeem', {
+        'card_code': code,
+        'code': code,
+      });
+      if (data['user'] is Map) {
+        user = Map<String, dynamic>.from(data['user'] as Map);
+      } else {
+        await loadUser();
+      }
+      redeemCode = '';
+      show((data['tip'] ?? '兑换成功').toString());
+      notifyListeners();
+      back();
+    });
+  }
+
   String get boundEmail {
     final v = (user?['email'] ?? '').toString().trim();
     return v;
@@ -308,30 +364,102 @@ class Store extends ChangeNotifier {
     );
   }
 
+  final Fluwx _fluwx = Fluwx();
+  bool _wxApiRegistered = false;
+  String _wxRegisteredAppId = '';
+
+  Future<bool> _ensureWxApi(String appId) async {
+    final id = appId.trim();
+    if (id.isEmpty) return false;
+    if (_wxApiRegistered && _wxRegisteredAppId == id) return true;
+    try {
+      final ok = await _fluwx.registerApi(appId: id, doOnIOS: false);
+      _wxApiRegistered = ok;
+      if (ok) _wxRegisteredAppId = id;
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 优先 OpenSDK 拉起小程序；失败再试 URL Link / 中转页
+  Future<bool> _openMpBySdk(Map<String, dynamic> data, String fallbackPath) async {
+    final sdk = data['openSdk'];
+    if (sdk is! Map) return false;
+    final appId = (sdk['appId'] ?? '').toString().trim();
+    final username = (sdk['username'] ?? '').toString().trim();
+    if (appId.isEmpty || username.isEmpty) return false;
+    if (!await _ensureWxApi(appId)) return false;
+    final installed = await _fluwx.isWeChatInstalled;
+    if (!installed) {
+      show('请先安装微信');
+      return true; // 已给出明确提示，不再走其它跳转
+    }
+    var path = (sdk['path'] ?? fallbackPath).toString().trim();
+    if (path.startsWith('/')) path = path.substring(1);
+    try {
+      final ok = await _fluwx.open(
+        target: MiniProgram(
+          username: username,
+          path: path.isEmpty ? null : path,
+          miniProgramType: WXMiniProgramType.release,
+        ),
+      );
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 打开微信小程序指定页面
   Future<void> openMpPath(String path, {String? failTip}) async {
     final jump =
         path.trim().replaceFirst(RegExp(r'^/'), '').trim();
     final target = jump.isEmpty ? 'pages/index/index' : jump;
     show('正在打开微信小程序…');
+    String? apiTip;
     try {
       final data = await _api().get(
           '/api/config/mp-open-link?path=${Uri.encodeComponent(target)}');
+      final tipRaw = (data['tip'] ?? '').toString().trim();
+      apiTip = tipRaw.isEmpty ? null : tipRaw;
+
+      // 1) 开放平台 OpenSDK（官方 App ↔ 小程序路径）
+      if (await _openMpBySdk(data, target)) return;
+
+      final blocked = data['blocked'] == true;
       final seen = <String>{};
       final candidates = <String>[];
-      for (final k in ['launch', 'url', 'openlink', 'fallback', 'plain']) {
+      for (final k in ['launch', 'url', 'bridge', 'openlink', 'fallback', 'plain']) {
         final v = (data[k] ?? '').toString().trim();
         if (v.isEmpty || !seen.add(v)) continue;
         candidates.add(v);
       }
-      for (final raw in candidates) {
-        final uri = Uri.tryParse(raw);
-        if (uri == null) continue;
-        try {
-          final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-          if (ok) return;
-        } catch (_) {
-          /* try next */
+      candidates.sort((a, b) {
+        int rank(String s) {
+          if (s.startsWith('https://') || s.startsWith('http://')) return 0;
+          if (s.contains('mp-jump')) return 1;
+          if (s.startsWith('weixin://')) return 2;
+          return 3;
+        }
+        return rank(a).compareTo(rank(b));
+      });
+      if (!blocked) {
+        for (final raw in candidates) {
+          var open = raw;
+          if (open.startsWith('weixin://') && !open.contains('mp-jump')) {
+            final bridge = (data['bridge'] ?? '').toString().trim();
+            if (bridge.startsWith('http')) open = bridge;
+          }
+          final uri = Uri.tryParse(open);
+          if (uri == null) continue;
+          try {
+            final ok =
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+            if (ok) return;
+          } catch (_) {
+            /* try next */
+          }
         }
       }
     } catch (_) {
@@ -341,7 +469,9 @@ class Store extends ChangeNotifier {
       await launchUrl(Uri.parse('weixin://'),
           mode: LaunchMode.externalApplication);
     } catch (_) {}
-    show(failTip ?? '请手动打开微信小程序「极速熊猫」');
+    show(apiTip ??
+        failTip ??
+        '请在微信搜索「极速熊猫」小程序继续');
   }
 
   void dismissLoginPrompt() {
@@ -406,6 +536,7 @@ class Store extends ChangeNotifier {
 
   void tab(String id) {
     _stack.clear();
+    _toolStack.clear();
     route = id;
     notifyListeners();
     _enter(id);
@@ -444,6 +575,15 @@ class Store extends ChangeNotifier {
   }
 
   void back() {
+    if (route == 'tool' && _toolStack.isNotEmpty) {
+      final prev = _toolStack.removeLast();
+      toolId = prev['id'] ?? 'compress';
+      toolTitle = prev['title'] ?? '图片压缩';
+      toolSeedPath = prev['seed'];
+      toolFromCompress = false;
+      notifyListeners();
+      return;
+    }
     route = _stack.isEmpty ? 'home' : _stack.removeLast();
     notifyListeners();
   }
@@ -472,11 +612,32 @@ class Store extends ChangeNotifier {
     _run(loadPublic, quiet: true);
   }
 
-  void openTool(String id, String title) {
+  void openTool(String id, String title,
+      {String? seedPath,
+      bool fromCompress = false,
+      String? stackSeed}) {
+    if (id == 'teleprompter') {
+      toolId = id;
+      toolTitle = title;
+      toolSeedPath = null;
+      toolFromCompress = false;
+      go('teleprompter');
+      return;
+    }
+    // 同在工具页内切换时入栈，便于返回上一工具
+    if (route == 'tool' && toolId.isNotEmpty && toolId != id) {
+      _toolStack.add({
+        'id': toolId,
+        'title': toolTitle,
+        'seed': stackSeed,
+      });
+    }
     toolId = id;
     toolTitle = title;
-    if (id == 'teleprompter') {
-      go('teleprompter');
+    toolSeedPath = seedPath;
+    toolFromCompress = fromCompress && seedPath != null && seedPath.isNotEmpty;
+    if (route == 'tool') {
+      notifyListeners();
     } else {
       go('tool');
     }
@@ -1536,6 +1697,87 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 任务中心：刷新用户 + 邀请进度 + 公开配置
+  Future<void> loadTasks() async {
+    await Future.wait([
+      loadUser(),
+      loadAffiliate(),
+      loadPublic(),
+    ]);
+  }
+
+  /// App 任务中心总开关；未配置默认开
+  bool get tasksCenterEnabled =>
+      t('app.tasks_enabled', 'true').trim().toLowerCase() != 'false';
+
+  bool get freeVipEnabled =>
+      tasksCenterEnabled &&
+      t('app.task.free_enabled', 'false').trim().toLowerCase() == 'true';
+
+  bool get adTaskEnabled =>
+      tasksCenterEnabled &&
+      t('app.task.ad_enabled', 'false').trim().toLowerCase() == 'true';
+
+  /// 邀请领会员任务；未配置时默认开
+  bool get inviteTaskEnabled =>
+      tasksCenterEnabled &&
+      t('app.task.invite_enabled', 'true').trim().toLowerCase() != 'false';
+
+  int get inviteeCount =>
+      (affiliate?['inviteeCount'] as num?)?.toInt() ??
+      promotionTotal;
+
+  bool get inviteRewardClaimed {
+    final u = user;
+    if (u == null) return false;
+    return u['inviteRewardClaimed'] == true ||
+        u['invite_reward_claimed'] == true;
+  }
+
+  bool get freeVipClaimed {
+    final u = user;
+    if (u == null) return false;
+    return u['freeVipClaimed'] == true || u['free_vip_claimed'] == true;
+  }
+
+  /// 邀请满 5 人领取 1 日会员
+  Future<void> claimInviteVip() async {
+    if (!loggedIn) {
+      openLogin();
+      return;
+    }
+    await _run(() async {
+      final data = await _api()
+          .post('/api/user/claim-invite-vip', {'channel': 'app'});
+      if (data['user'] is Map) {
+        user = Map<String, dynamic>.from(data['user'] as Map);
+      } else {
+        await loadUser();
+      }
+      show((data['tip'] ?? '已领取 1 日会员').toString());
+      notifyListeners();
+    });
+  }
+
+  /// 免费领 7 天会员（活动开关开启时）
+  Future<void> claimFreeVip() async {
+    if (!loggedIn) {
+      openLogin();
+      return;
+    }
+    await _run(() async {
+      final data =
+          await _api().post('/api/user/claim-free-vip', {'channel': 'app'});
+      if (data['user'] is Map) {
+        user = Map<String, dynamic>.from(data['user'] as Map);
+      } else {
+        await loadUser();
+      }
+      show((data['tip'] ?? '已领取 7 天会员').toString());
+      notifyListeners();
+    });
+  }
+
   Future<void> loadPromotionsAll() async {
     await _run(() async {
       final data =
@@ -1639,6 +1881,7 @@ class Store extends ChangeNotifier {
       case 'me':
       case 'settings':
       case 'bind-email':
+      case 'redeem':
         _run(loadUser, quiet: true);
       case 'vip':
         _run(() async {
@@ -1654,6 +1897,8 @@ class Store extends ChangeNotifier {
         }, quiet: true);
       case 'affiliate_promotions':
         _run(loadPromotionsAll, quiet: true);
+      case 'tasks':
+        _run(loadTasks, quiet: true);
     }
   }
 
@@ -1746,6 +1991,11 @@ class Store extends ChangeNotifier {
       if (v == null) return false;
       return v == true || v == 1 || v == 'true';
     }
+    if (channel == 'pc') {
+      final v = m['showPc'];
+      if (v == null) return false;
+      return v == true || v == 1 || v == 'true';
+    }
     return false;
   }
 
@@ -1784,25 +2034,38 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> _applyNotice(Map<String, dynamic> all) async {
-    // 优先 notices.app；兼容旧字段 notice
-    final notices = asMap(all['notices']);
-    final fromApp = asMap(notices['app']);
-    final fromApi = fromApp.isNotEmpty ? fromApp : asMap(all['notice']);
-    final n = fromApi.isNotEmpty
-        ? AppNotice.fromJson(fromApi)
-        : AppNotice.fromTexts(texts);
-    notice = n.usable ? n : null;
-    noticeBannerVisible =
-        notice != null && await _noticeStore.shouldShowBanner(notice!);
-    final needPrompt = notice != null &&
-        !_noticeLaterThisSession &&
-        await _noticeStore.shouldPrompt(notice!);
-    noticePrompt = needPrompt ? notice : null;
+    notices = AppNotice.listFromConfig(all, texts);
+    await _refreshNoticePresentation();
+  }
+
+  Future<void> _refreshNoticePresentation() async {
+    AppNotice? banner;
+    for (final n in notices) {
+      if (await _noticeStore.shouldShowBanner(n)) {
+        banner = n;
+        break;
+      }
+    }
+    notice = banner;
+    noticeBannerVisible = banner != null;
+
+    AppNotice? prompt;
+    if (!_noticeLaterThisSession) {
+      for (final n in notices) {
+        if (await _noticeStore.shouldPrompt(n)) {
+          prompt = n;
+          break;
+        }
+      }
+    }
+    noticePrompt = prompt;
+    notifyListeners();
   }
 
   void openNoticeDialog() {
-    if (notice == null || !notice!.usable) return;
-    noticePrompt = notice;
+    final n = notice ?? (notices.isNotEmpty ? notices.first : null);
+    if (n == null || !n.usable) return;
+    noticePrompt = n;
     notifyListeners();
   }
 
@@ -1811,6 +2074,7 @@ class Store extends ChangeNotifier {
     noticePrompt = null;
     notifyListeners();
     if (n != null) await _noticeStore.markRead(n.id);
+    await _refreshNoticePresentation();
   }
 
   Future<void> dismissNoticeLater() async {
@@ -1824,38 +2088,72 @@ class Store extends ChangeNotifier {
     noticeBannerVisible = false;
     notifyListeners();
     if (n != null) await _noticeStore.hideBanner(n.id);
+    await _refreshNoticePresentation();
   }
 
-  /// [manual] 为 true 时忽略「稍后」记录，并提示已是最新。
+  /// [manual] 为 true：设置/黄条点入，忽略「稍后」自动弹窗记录；已是最新则提示。
   Future<void> checkAppUpdate({bool manual = false}) async {
     final remote = await _appUpdate.fetch(_api());
     if (remote == null) {
       if (manual) show('暂无法检查更新');
       return;
     }
-    final need = await _appUpdate.shouldPrompt(remote, ignoreSkip: manual);
-    if (!need) {
-      if (manual) show('已是最新版本 $appVersionLabel');
+    final local = await _appUpdate.localVersionCode();
+    final newer = remote.canInstall && remote.versionCode > local;
+    final force = newer && remote.isForceFor(local);
+    final softOn = newer && remote.enabled;
+
+    if (!newer || (!force && !softOn)) {
+      availableUpdate = null;
+      updatePrompt = null;
+      updateForce = false;
+      updateBannerDismissed = false;
+      notifyListeners();
+      if (manual) show('已是最新版本 $appVersionShort');
       return;
     }
-    updatePrompt = remote;
-    updateForce = await _appUpdate.isForceUpdate(remote);
+
+    availableUpdate = remote;
+    updateForce = force;
+
+    final shouldAuto =
+        await _appUpdate.shouldPrompt(remote, ignoreSkip: manual || force);
+    if (manual || shouldAuto) {
+      updatePrompt = remote;
+      if (manual) updateBannerDismissed = false;
+    }
     notifyListeners();
+  }
+
+  /// 首页黄条 / 设置「有更新」重新打开弹窗
+  void openAvailableUpdate() {
+    final remote = availableUpdate;
+    if (remote == null) {
+      unawaited(checkAppUpdate(manual: true));
+      return;
+    }
+    unawaited(() async {
+      updateForce = await _appUpdate.isForceUpdate(remote);
+      updatePrompt = remote;
+      updateBannerDismissed = false;
+      notifyListeners();
+    }());
   }
 
   Future<void> dismissAppUpdate() async {
     if (updateForce) return;
-    final v = updatePrompt;
+    final v = updatePrompt ?? availableUpdate;
     updatePrompt = null;
-    updateForce = false;
+    updateBannerDismissed = true;
     notifyListeners();
     if (v != null) await _appUpdate.skip(v.versionCode);
   }
 
   Future<void> downloadAndInstallUpdate() async {
-    final remote = updatePrompt;
+    final remote = updatePrompt ?? availableUpdate;
     if (remote == null || !remote.canInstall) return;
     if (updateDownloading) return;
+    updatePrompt = remote;
     updateDownloading = true;
     updateProgress = 0;
     notifyListeners();
@@ -1869,7 +2167,9 @@ class Store extends ChangeNotifier {
       );
       await _appUpdate.installApk(file);
       updatePrompt = null;
+      availableUpdate = null;
       updateForce = false;
+      updateBannerDismissed = false;
       await _appUpdate.skip(remote.versionCode);
     } catch (e) {
       show(e.toString());

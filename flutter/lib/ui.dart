@@ -11,6 +11,7 @@ import 'api.dart';
 import 'cover_cache.dart';
 import 'store.dart';
 import 'in_app_web_page.dart';
+import 'motion_widgets.dart';
 import 'teleprompter_script_page.dart';
 import 'teleprompter_shoot_page.dart';
 import 'tools_local.dart';
@@ -287,12 +288,22 @@ class _AppShellState extends State<AppShell> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      info.changelog.trim().isEmpty
-                          ? (force
-                              ? '此版本已不再维护，请更新到最新版后继续使用。'
-                              : '有新版本可用，是否更新？')
-                          : info.changelog,
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF7F8FA),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        info.changelog.trim().isEmpty
+                            ? (force
+                                ? '此版本已不再维护，请更新到最新版后继续使用。'
+                                : '有新版本可用，是否更新？')
+                            : info.changelog,
+                        style: const TextStyle(
+                            fontSize: 12, color: ink2, height: 1.65),
+                      ),
                     ),
                     if (downloading) ...[
                       const SizedBox(height: 16),
@@ -317,18 +328,21 @@ class _AppShellState extends State<AppShell> {
                       },
                       child: const Text('稍后'),
                     ),
-                  TextButton(
+                  FilledButton(
                     onPressed: downloading
                         ? null
                         : () async {
                             await store.downloadAndInstallUpdate();
-                            // 仅成功清除 prompt 后关闭；失败则留在弹窗（强制更新可重试）
                             if (ctx.mounted &&
                                 store.updatePrompt == null &&
                                 !store.updateDownloading) {
                               Navigator.of(ctx).pop();
                             }
                           },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: accent,
+                      foregroundColor: Colors.white,
+                    ),
                     child: Text(downloading ? '下载中' : '立即更新'),
                   ),
                 ],
@@ -430,9 +444,11 @@ class _AppShellState extends State<AppShell> {
       'player' => PlayerPage(store: store),
       'downloads' => DownloadsPage(store: store),
       'me' => MePage(store: store),
+      'tasks' => TasksPage(store: store),
       'settings' => SettingsPage(store: store),
       'set-password' => SetPasswordPage(store: store),
       'bind-email' => BindEmailPage(store: store),
+      'redeem' => RedeemPage(store: store),
       'vip' => VipPage(store: store),
       'member' => MemberPage(store: store),
       'affiliate' => AffiliatePage(store: store),
@@ -440,7 +456,9 @@ class _AppShellState extends State<AppShell> {
       'feedback' => FeedbackPage(store: store),
       'doc' => DocPage(store: store),
       'tools' => ToolsPage(store: store),
-      'tool' => ToolWorkPage(store: store),
+      'tool' => ToolWorkPage(
+          key: ValueKey('${store.toolId}|${store.toolSeedPath ?? ''}'),
+          store: store),
       'teleprompter' => TeleprompterScriptPage(store: store),
       'teleprompter_shoot' => TeleprompterShootPage(store: store),
       'messages' => MessagesPage(store: store),
@@ -456,47 +474,59 @@ class _AppShellState extends State<AppShell> {
       child: Scaffold(
         backgroundColor:
             store.route == 'teleprompter_shoot' ? Colors.black : bg,
+        // 底部安全区垫进 TabBar 内部，避免导航栏下方再留一条空白（iPhone 常见）
         body: SafeArea(
           top: store.route != 'teleprompter_shoot',
-          bottom: store.route != 'teleprompter_shoot',
-          child: Stack(
-            children: [
-              Column(
+          bottom: false,
+          child: Builder(
+            builder: (context) {
+              final showTab = store.route != 'login' &&
+                  store.route != 'teleprompter_shoot' &&
+                  store.route != 'webview';
+              final bottomInset = MediaQuery.paddingOf(context).bottom;
+              return Stack(
                 children: [
-                  Expanded(
-                    child: _EdgeSwipeBack(
-                      enabled: store.canNavigateBack,
-                      onBack: store.handleSystemBack,
-                      child: page,
-                    ),
+                  Column(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                              bottom: showTab ? 0 : bottomInset),
+                          child: _EdgeSwipeBack(
+                            key: ValueKey(store.route),
+                            enabled: store.canNavigateBack,
+                            onBack: store.handleSystemBack,
+                            child: page,
+                          ),
+                        ),
+                      ),
+                      if (showTab) TabBarX(store: store),
+                    ],
                   ),
-                  if (store.route != 'login' &&
-                      store.route != 'teleprompter_shoot' &&
-                      store.route != 'webview')
-                    TabBarX(store: store),
-                ],
-              ),
-              if (store.toast != null)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 96),
-                    child: Material(
-                      color: const Color(0xEB1F2328),
-                      borderRadius: BorderRadius.circular(20),
+                  if (store.toast != null)
+                    Align(
+                      alignment: Alignment.bottomCenter,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 18, vertical: 10),
-                        child: Text(store.toast!,
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 13)),
+                        padding: EdgeInsets.only(
+                            bottom: 96 + (showTab ? 0 : bottomInset)),
+                        child: Material(
+                          color: const Color(0xEB1F2328),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 10),
+                            child: Text(store.toast!,
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: 13)),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              if (store.loginPrompt) _LoginPrompt(store: store),
-              if (store.payQr != null) _PayQrDialog(store: store),
-            ],
+                  if (store.loginPrompt) _LoginPrompt(store: store),
+                  if (store.payQr != null) _PayQrDialog(store: store),
+                ],
+              );
+            },
           ),
         ),
         bottomSheet: store.showWithdraw ? WithdrawSheet(store: store) : null,
@@ -505,10 +535,13 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
-/// 左缘右滑返回，与顶部返回 / 系统返回一致（仅左缘热区，不干扰页面滑动）。
+/// 左缘右拖跟随返回：短拖回弹，远拖/快甩彻底返回上一页。
 class _EdgeSwipeBack extends StatefulWidget {
   const _EdgeSwipeBack(
-      {required this.child, required this.enabled, required this.onBack});
+      {super.key,
+      required this.child,
+      required this.enabled,
+      required this.onBack});
   final Widget child;
   final bool enabled;
   final bool Function() onBack;
@@ -517,34 +550,132 @@ class _EdgeSwipeBack extends StatefulWidget {
   State<_EdgeSwipeBack> createState() => _EdgeSwipeBackState();
 }
 
-class _EdgeSwipeBackState extends State<_EdgeSwipeBack> {
-  double _dx = 0;
+class _EdgeSwipeBackState extends State<_EdgeSwipeBack>
+    with SingleTickerProviderStateMixin {
+  static const _edgeWidth = 28.0;
+  late final AnimationController _ctrl;
+  Animation<double>? _drive;
+  double _drag = 0;
+  bool _tracking = false;
+  bool _animating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this)
+      ..addListener(() {
+        final drive = _drive;
+        if (drive == null || !mounted) return;
+        setState(() => _drag = drive.value);
+      });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  double get _pageWidth {
+    final w = MediaQuery.sizeOf(context).width;
+    return w > 0 ? w : 1;
+  }
+
+  Future<void> _animateTo(double target, {VoidCallback? onDone}) async {
+    _animating = true;
+    _tracking = false;
+    final begin = _drag;
+    final distance = (target - begin).abs().clamp(1.0, _pageWidth);
+    final ms = (180 + distance / _pageWidth * 160).round().clamp(180, 360);
+    _drive = Tween<double>(begin: begin, end: target).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic),
+    );
+    _ctrl.duration = Duration(milliseconds: ms);
+    await _ctrl.forward(from: 0);
+    if (!mounted) return;
+    _animating = false;
+    _drive = null;
+    setState(() => _drag = target <= 0 ? 0 : target);
+    onDone?.call();
+  }
+
+  void _finish(double velocity) {
+    if (_animating) return;
+    final w = _pageWidth;
+    final commit = _drag > w * 0.32 || velocity > 700;
+    if (commit) {
+      _animateTo(w, onDone: () {
+        widget.onBack();
+        if (mounted) setState(() => _drag = 0);
+      });
+    } else {
+      _animateTo(0);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    final w = _pageWidth;
+    final progress = (_drag / w).clamp(0.0, 1.0);
+    final hitWidth = _tracking || _drag > 0 ? w : _edgeWidth;
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        widget.child,
-        if (widget.enabled)
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: 28,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onHorizontalDragUpdate: (details) {
-                _dx += details.delta.dx;
-              },
-              onHorizontalDragEnd: (details) {
-                final v = details.primaryVelocity ?? 0;
-                if (_dx > 48 || v > 350) widget.onBack();
-                _dx = 0;
-              },
-              onHorizontalDragCancel: () => _dx = 0,
+        if (progress > 0)
+          Positioned.fill(
+            child: ColoredBox(
+              color: const Color(0xFF111827)
+                  .withOpacity(0.16 + progress * 0.14),
             ),
           ),
+        Transform.translate(
+          offset: Offset(_drag, 0),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              boxShadow: progress > 0
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.18 * progress),
+                        blurRadius: 18,
+                        offset: const Offset(-6, 0),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: widget.child,
+          ),
+        ),
+        Positioned(
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: hitWidth,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragStart: (_) {
+              if (_animating) return;
+              // 热区初始仅左缘 28；起势后扩大为全宽跟手
+              if (_ctrl.isAnimating) _ctrl.stop();
+              setState(() => _tracking = true);
+            },
+            onHorizontalDragUpdate: (details) {
+              if (!_tracking || _animating) return;
+              setState(() {
+                _drag = (_drag + details.delta.dx).clamp(0.0, w);
+              });
+            },
+            onHorizontalDragEnd: (details) {
+              if (!_tracking || _animating) return;
+              _finish(details.primaryVelocity ?? 0);
+            },
+            onHorizontalDragCancel: () {
+              if (!_tracking || _animating) return;
+              _finish(0);
+            },
+          ),
+        ),
       ],
     );
   }
@@ -668,10 +799,12 @@ class TabBarX extends StatelessWidget {
       ('tools', '工具', Icons.build_outlined),
       ('me', '我的', Icons.person_outline),
     ];
+    final bottom = MediaQuery.paddingOf(context).bottom;
     return Container(
       decoration: const BoxDecoration(
           color: paper, border: Border(top: BorderSide(color: line))),
-      padding: const EdgeInsets.only(top: 6, bottom: 8),
+      // 把 Home Indicator 区域画进底栏，底栏贴屏幕底，不再多一条灰/白空白
+      padding: EdgeInsets.only(top: 6, bottom: 8 + bottom),
       child: Row(
         children: [
           for (final tab in tabs)
@@ -706,6 +839,8 @@ class TabBarX extends StatelessWidget {
           'member',
           'affiliate',
           'affiliate_promotions',
+          'tasks',
+          'redeem',
           'feedback',
           'doc',
           'login'
@@ -1017,11 +1152,10 @@ class LoginPage extends StatelessWidget {
         const SizedBox(height: 4),
         _LegalAgreeRow(store: store),
         const SizedBox(height: 12),
-        Cta(
-          text: store.busy
-              ? '请稍候…'
-              : (isReset ? '重置密码并登录' : '登录'),
+        MorphCta(
+          text: isReset ? '重置密码并登录' : '登录',
           color: accent,
+          busy: store.busy,
           onTap: store.busy
               ? () {}
               : (isReset
@@ -1057,20 +1191,13 @@ class _LegalAgreeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        SizedBox(
-          width: 24,
-          height: 24,
-          child: Checkbox(
-            value: store.agreeLegal,
-            activeColor: accent,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            visualDensity: VisualDensity.compact,
-            onChanged: (_) => store.toggleAgreeLegal(),
-          ),
+        JellySwitch(
+          value: store.agreeLegal,
+          onChanged: (_) => store.toggleAgreeLegal(),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 10),
         Expanded(
           child: Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1292,6 +1419,11 @@ class HomePage extends StatelessWidget {
               ],
             ),
           ),
+          if (store.showUpdateBanner) ...[
+            const SizedBox(height: 4),
+            _HomeUpdateBanner(store: store),
+            const SizedBox(height: 10),
+          ],
           HomeCarousel(store: store),
           const SizedBox(height: 12),
           _HomeParseBox(store: store),
@@ -1455,8 +1587,8 @@ class _HomeCarouselState extends State<HomeCarousel> {
         tag: '福利',
         title: '新用户赠送解析次数',
         sub: widget.store.t(
-            'download.normal_rule', '用完还可每日领取 · 任务中心看广告'),
-        detail: '新用户赠送解析次数，用完后还可每日领取；也可在任务中心看广告获取次数。',
+            'download.normal_rule', '用完可每日补给 · 也可看广告续次'),
+        detail: '新用户赠送解析次数，用完后可每日补给；也可在任务中心看广告续次（不限次数）。',
         imageUrl: '',
         linkType: 'route',
         link: 'member',
@@ -1466,7 +1598,7 @@ class _HomeCarouselState extends State<HomeCarousel> {
           {
             'tag': '福利',
             'title': '新用户赠送解析次数',
-            'detail': '新用户赠送解析次数，用完后还可每日领取；也可在任务中心看广告获取次数。',
+            'detail': '新用户赠送解析次数，用完后可每日补给；也可在任务中心看广告续次（不限次数）。',
             'imageUrl': '',
             'linkType': 'route',
             'link': 'member',
@@ -2020,8 +2152,8 @@ class _HomeParseBoxState extends State<_HomeParseBox> {
           ),
           content: Text(
             empty
-                ? '开通会员可无限解析，或去小程序看广告再领 1 次继续用'
-                : '还剩 $left 次，可开通会员无限用，或去小程序看广告再领 1 次',
+                ? '开通会员可无限解析，或去小程序看广告续次数（愿看即可）'
+                : '还剩 $left 次，可开通会员无限用，或去小程序看广告续次数',
             style: const TextStyle(fontSize: 13, color: ink2, height: 1.55),
           ),
           actions: [
@@ -2061,7 +2193,7 @@ class _HomeParseBoxState extends State<_HomeParseBox> {
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12)),
                         ),
-                        child: const Text('看广告领 1 次',
+                        child: const Text('看广告续次',
                             style: TextStyle(
                                 fontSize: 14, fontWeight: FontWeight.w700)),
                       ),
@@ -2369,24 +2501,30 @@ class _ParseActionBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: filled ? accent : Colors.transparent,
-      borderRadius: BorderRadius.circular(999),
+      color: filled ? accent : paper,
+      borderRadius: BorderRadius.circular(12),
+      elevation: 0,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            border: filled
-                ? null
-                : Border.all(color: Colors.white.withOpacity(0.18)),
+            borderRadius: BorderRadius.circular(12),
+            border: filled ? null : Border.all(color: line),
+            gradient: filled
+                ? const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFF4BBF68), Color(0xFF3FAE5A)],
+                  )
+                : null,
             boxShadow: filled
                 ? [
                     BoxShadow(
-                      color: accent.withOpacity(0.35),
-                      blurRadius: 10,
+                      color: accent.withOpacity(0.28),
+                      blurRadius: 12,
                       offset: const Offset(0, 4),
                     )
                   ]
@@ -2395,16 +2533,12 @@ class _ParseActionBtn extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon,
-                  size: 13,
-                  color: filled ? Colors.white : Colors.white.withOpacity(0.72)),
+              Icon(icon, size: 14, color: filled ? Colors.white : ink2),
               const SizedBox(width: 5),
               Text(label,
                   style: TextStyle(
-                      color: filled
-                          ? Colors.white
-                          : Colors.white.withOpacity(0.72),
-                      fontSize: 12,
+                      color: filled ? Colors.white : ink2,
+                      fontSize: 13,
                       fontWeight: FontWeight.w700)),
             ],
           ),
@@ -2662,10 +2796,11 @@ class _LinkFieldState extends State<_LinkField> with WidgetsBindingObserver {
       controller: controller,
       maxLines: 2,
       minLines: 2,
-      style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.45),
+      style: const TextStyle(color: ink, fontSize: 14, height: 1.45),
+      cursorColor: accent,
       decoration: const InputDecoration(
         hintText: '粘贴视频链接到这里…',
-        hintStyle: TextStyle(color: Color(0x61FFFFFF), fontSize: 14),
+        hintStyle: TextStyle(color: Color(0xFF9AA3AD), fontSize: 14),
         border: InputBorder.none,
         isDense: true,
         contentPadding: EdgeInsets.zero,
@@ -3511,13 +3646,20 @@ class _SwipeDeleteTileState extends State<_SwipeDeleteTile> {
                 width: _actionWidth,
                 child: Material(
                   color: const Color(0xFFE85D5D),
-                  child: InkWell(
-                    onTap: busy ? null : _delete,
+                  child: LongPressConfirm(
+                    enabled: !busy,
+                    onConfirm: _delete,
                     child: Center(
-                      child: Text(busy ? '…' : '删除',
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700)),
+                      child: Text(
+                        busy ? '…' : '按住删除',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                          height: 1.25,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -3826,24 +3968,50 @@ class SettingsPage extends StatelessWidget {
             ),
           ]),
           _settingsGroup([
+            _settingsRow(
+              '卡密兑换',
+              store.loggedIn ? '' : '登录后兑换',
+              () {
+                if (!store.loggedIn) {
+                  store.openLogin();
+                  return;
+                }
+                store.openRedeem();
+              },
+            ),
             _settingsRow('隐私保护指引', '',
                 () => store.openDoc('legal.privacy', '隐私保护指引')),
             _settingsRow('用户服务协议', '',
                 () => store.openDoc('legal.agreement', '用户服务协议')),
           ]),
           _settingsGroup([
-            _settingsRow('清除缓存', '', () => store.clearCache()),
+            TapConfirmSettingsAction(
+              label: '清除缓存',
+              message: '将清除本地缓存，不会退出登录。确定清除吗？',
+              confirmText: '清除',
+              onConfirm: () async {
+                await store.clearCache();
+              },
+            ),
             _settingsRow(
                 '消息通知', '', () => store.openSystemNotificationSettings()),
           ]),
           _settingsGroup([
-            _settingsRow('当前版本', version, () => store.checkAppUpdate(manual: true)),
+            _settingsVersionRow(store, version),
             _settingsRow('应用名称', '极速喵', null),
           ]),
           if (store.loggedIn) ...[
             const SizedBox(height: 8),
             _settingsGroup([
-              _settingsRow('退出登录', '', () => store.logout()),
+              TapConfirmSettingsAction(
+                label: '退出登录',
+                message: '确定退出当前账号吗？',
+                confirmText: '退出',
+                danger: true,
+                onConfirm: () async {
+                  await store.logout();
+                },
+              ),
             ]),
           ],
           const Padding(
@@ -3893,6 +4061,173 @@ class SettingsPage extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: row,
+    );
+  }
+
+  Widget _settingsVersionRow(Store store, String version) {
+    final has = store.hasAvailableUpdate;
+    return InkWell(
+      onTap: () {
+        if (has) {
+          store.openAvailableUpdate();
+        } else {
+          store.checkAppUpdate(manual: true);
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        child: Row(
+          children: [
+            const Text('当前版本', style: TextStyle(fontSize: 14)),
+            if (has) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text(
+                  '有更新',
+                  style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      height: 1.2),
+                ),
+              ),
+            ],
+            const Spacer(),
+            Text(
+              version,
+              style: TextStyle(
+                color: has ? warn : ink2,
+                fontSize: 13,
+                fontWeight: has ? FontWeight.w700 : FontWeight.w400,
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Icon(Icons.chevron_right, color: Color(0xFFC0C6CF), size: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeUpdateBanner extends StatelessWidget {
+  const _HomeUpdateBanner({required this.store});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) {
+    final info = store.availableUpdate;
+    final name = info?.versionName ?? '';
+    final force = store.updateForce;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: store.openAvailableUpdate,
+        borderRadius: BorderRadius.circular(14),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF8F0),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFF3D9B8)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: warnSoft,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.system_update_alt_rounded,
+                      size: 16, color: warn),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        force
+                            ? '须更新到 $name'
+                            : '发现新版本 $name',
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '当前 ${store.appVersionShort} · 点此查看更新说明',
+                        style: const TextStyle(fontSize: 11, color: ink2),
+                      ),
+                    ],
+                  ),
+                ),
+                const Text(
+                  '更新',
+                  style: TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w700, color: warn),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class RedeemPage extends StatelessWidget {
+  const RedeemPage({super.key, required this.store});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) {
+    return PageScroll(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CenterBar(title: '卡密兑换', onBack: store.back),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(4, 0, 4, 16),
+            child: Text(
+              '输入卡密可延长会员天数。每张卡密仅可使用一次。',
+              style: TextStyle(fontSize: 12, color: ink2, height: 1.7),
+            ),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+            decoration: BoxDecoration(
+                color: paper,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: line)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Field(
+                  label: '卡密',
+                  value: store.redeemCode,
+                  hint: '请输入卡密',
+                  onChanged: (v) => store.redeemCode = v,
+                ),
+                MorphCta(
+                  text: '立即兑换',
+                  color: accent,
+                  busy: store.busy,
+                  onTap: store.busy ? () {} : store.redeemVip,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -3967,9 +4302,10 @@ class SetPasswordPage extends StatelessWidget {
                   obscureText: true,
                   onChanged: (v) => store.password2 = v,
                 ),
-                Cta(
-                  text: store.busy ? '请稍候…' : '确认设置',
+                MorphCta(
+                  text: '确认设置',
                   color: accent,
+                  busy: store.busy,
                   onTap: store.busy ? () {} : store.setPasswordFromSettings,
                 ),
               ],
@@ -4071,9 +4407,10 @@ class BindEmailPage extends StatelessWidget {
                   onChanged: (v) => store.code = v,
                   suffix: _BindEmailCodeButton(store: store),
                 ),
-                Cta(
-                  text: store.busy ? '请稍候…' : '确认绑定',
+                MorphCta(
+                  text: '确认绑定',
                   color: accent,
+                  busy: store.busy,
                   onTap: store.busy ? () {} : store.bindEmail,
                 ),
               ],
@@ -4109,6 +4446,343 @@ class _BindEmailCodeButton extends StatelessWidget {
         ),
         child: Text(label,
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+      ),
+    );
+  }
+}
+
+class TasksPage extends StatelessWidget {
+  const TasksPage({super.key, required this.store});
+  final Store store;
+
+  static const _inviteNeed = 5;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = store.user ?? {};
+    final vip = u['vipActive'] == true || u['isVip'] == true;
+    final inviteCount = store.inviteeCount.clamp(0, 9999);
+    final inviteDone = store.inviteRewardClaimed;
+    final inviteOn = store.inviteTaskEnabled;
+    final inviteReady = inviteOn && !inviteDone && inviteCount >= _inviteNeed;
+    final freeOn = store.freeVipEnabled;
+    final freeDone = store.freeVipClaimed;
+    final adOn = store.adTaskEnabled;
+    final expire = _memberExpire(u['vipExpireAt']);
+    final prog = (inviteCount / _inviteNeed).clamp(0.0, 1.0);
+
+    String adBtn;
+    VoidCallback? adTap;
+    var adGhost = false;
+    if (vip) {
+      adBtn = '会员免广告';
+      adGhost = true;
+    } else if (!adOn) {
+      adBtn = '未开放';
+      adGhost = true;
+    } else {
+      adBtn = '领取';
+      adTap = store.openMpWatchAd;
+    }
+
+    String inviteBtn;
+    VoidCallback? inviteTap;
+    var inviteGhost = false;
+    var inviteDoneStyle = false;
+    if (!inviteOn) {
+      inviteBtn = '未开放';
+      inviteGhost = true;
+    } else if (inviteDone) {
+      inviteBtn = '已领取';
+      inviteDoneStyle = true;
+    } else if (inviteReady) {
+      inviteBtn = '领取';
+      inviteTap = store.claimInviteVip;
+    } else {
+      inviteBtn = '去邀请';
+      inviteTap = () => store.go('affiliate');
+    }
+
+    String freeBtn;
+    VoidCallback? freeTap;
+    var freeGhost = false;
+    var freeDoneStyle = false;
+    if (freeDone) {
+      freeBtn = '已领取';
+      freeDoneStyle = true;
+    } else if (!freeOn) {
+      freeBtn = '未开放';
+      freeGhost = true;
+    } else {
+      freeBtn = '领取';
+      freeTap = store.claimFreeVip;
+    }
+
+    return PageScroll(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CenterBar(title: '任务中心', onBack: store.back),
+          Container(
+            padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF2F2F2F), Color(0xFF1C1C1C), Color(0xFF171717)],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.18),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('做任务领福利',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text('完成任务可领解析次数或体验会员',
+                    style: TextStyle(
+                        color: Colors.white.withOpacity(0.72),
+                        fontSize: 13,
+                        height: 1.55)),
+                const SizedBox(height: 12),
+                Text(vip ? '当前：会员' : '当前：普通用户',
+                    style: TextStyle(
+                        color: Colors.white.withOpacity(0.92), fontSize: 12)),
+                if (vip) ...[
+                  const SizedBox(height: 2),
+                  Text('到期：$expire',
+                      style: TextStyle(
+                          color: Colors.white.withOpacity(0.72), fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+            decoration: BoxDecoration(
+              color: paper,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(2, 10, 2, 4),
+                  child: Text('每日 / 成长任务',
+                      style:
+                          TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                ),
+                _taskRow(
+                  icon: Icons.bolt,
+                  iconBg: accentSoft,
+                  iconColor: accent,
+                  name: '看广告 +1 次',
+                  desc: vip
+                      ? '会员不限次数，无需看广告'
+                      : (adOn ? '看完即到账，不限次数，愿看即可' : '活动未开启'),
+                  tag: (!vip && adOn) ? '微信小程序' : null,
+                  btn: adBtn,
+                  ghost: adGhost,
+                  onTap: adTap,
+                ),
+                _taskRow(
+                  icon: Icons.share_outlined,
+                  iconBg: warnSoft,
+                  iconColor: warn,
+                  name: '邀请 5 位好友',
+                  desc: !inviteOn
+                      ? '活动未开启'
+                      : (inviteDone
+                          ? '已领取 1 日会员'
+                          : '邀请注册满 5 人，领 1 日会员 · $inviteCount/$_inviteNeed'),
+                  progress: inviteOn ? (inviteDone ? 1 : prog) : null,
+                  btn: inviteBtn,
+                  ghost: inviteGhost,
+                  done: inviteDoneStyle,
+                  onTap: inviteTap,
+                ),
+                _taskRow(
+                  icon: Icons.workspace_premium_outlined,
+                  iconBg: const Color(0xFFF0F1F3),
+                  iconColor: ink,
+                  name: '免费领 7 天会员',
+                  desc: freeDone
+                      ? '已领取，每账号一次'
+                      : (freeOn ? '活动限领一次' : '活动未开启'),
+                  btn: freeBtn,
+                  ghost: freeGhost,
+                  done: freeDoneStyle,
+                  onTap: freeTap,
+                  last: true,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            decoration: BoxDecoration(
+              color: paper,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: line),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('说明',
+                    style:
+                        TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                SizedBox(height: 8),
+                Text('1. 广告在微信小程序内播放；完整看完才到账，不限次数，可反复领取',
+                    style: TextStyle(fontSize: 12, color: ink2, height: 1.7)),
+                Text('2. 邀请：好友用你的邀请码成功注册即计入，满 5 人可领 1 日会员（每账号一次）',
+                    style: TextStyle(fontSize: 12, color: ink2, height: 1.7)),
+                Text('3. 免费 7 天会员由活动开关控制；非会员每日自动补给 1 次解析',
+                    style: TextStyle(fontSize: 12, color: ink2, height: 1.7)),
+                Text('4. 需要更多次数可开通会员',
+                    style: TextStyle(fontSize: 12, color: ink2, height: 1.7)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () => store.go('vip'),
+            child: const Text('去开通会员 ›',
+                style: TextStyle(
+                    color: accent, fontWeight: FontWeight.w700, fontSize: 13)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _taskRow({
+    required IconData icon,
+    required Color iconBg,
+    required Color iconColor,
+    required String name,
+    required String desc,
+    String? tag,
+    double? progress,
+    required String btn,
+    VoidCallback? onTap,
+    bool ghost = false,
+    bool done = false,
+    bool last = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(bottom: BorderSide(color: line)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 20, color: iconColor),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name,
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w700, height: 1.3)),
+                const SizedBox(height: 4),
+                Text(desc,
+                    style: const TextStyle(
+                        fontSize: 12, color: ink2, height: 1.45)),
+                if (progress != null) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 6,
+                      backgroundColor: const Color(0xFFEEF0F3),
+                      color: accent,
+                    ),
+                  ),
+                ],
+                if (tag != null) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: accentSoft,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(tag,
+                        style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: accent)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          _taskBtn(btn, onTap: onTap, ghost: ghost, done: done),
+        ],
+      ),
+    );
+  }
+
+  Widget _taskBtn(String label,
+      {VoidCallback? onTap, bool ghost = false, bool done = false}) {
+    final enabled = onTap != null;
+    Color bgColor;
+    Color fgColor;
+    if (done) {
+      bgColor = accentSoft;
+      fgColor = const Color(0xFF2A7A40);
+    } else if (ghost || !enabled) {
+      bgColor = const Color(0xFFF3F4F6);
+      fgColor = ink2;
+    } else {
+      bgColor = accent;
+      fgColor = Colors.white;
+    }
+    return Material(
+      color: bgColor,
+      borderRadius: BorderRadius.circular(12),
+      elevation: (!ghost && !done && enabled) ? 2 : 0,
+      shadowColor: accent.withOpacity(0.35),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 76),
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.center,
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w700, color: fgColor)),
+        ),
       ),
     );
   }
@@ -4227,6 +4901,12 @@ class MePage extends StatelessWidget {
           _group([
             _row(Icons.bolt, '加速下载', 'VIP 专享',
                 () => store.loggedIn ? store.go('vip') : store.openLogin()),
+            _row(
+                Icons.card_giftcard_outlined,
+                '任务中心',
+                store.tasksCenterEnabled ? '领次数 / 会员' : '未开放',
+                () =>
+                    store.loggedIn ? store.go('tasks') : store.openLogin()),
             _row(
                 Icons.share_outlined,
                 '推广赚钱',
@@ -4490,6 +5170,16 @@ class VipPage extends StatelessWidget {
               child: Center(
                   child: Text('开通即同意会员服务协议 · 虚拟商品不支持退款',
                       style: TextStyle(color: ink2, fontSize: 11)))),
+          const SizedBox(height: 12),
+          InfoCard(
+              icon: Icons.vpn_key_outlined,
+              iconBg: warnSoft,
+              iconColor: warn,
+              title: '卡密兑换',
+              sub: '已有卡密？点这里兑换会员天数',
+              badge: '兑换 ›',
+              badgeColor: accent,
+              onTap: store.openRedeem),
           const SizedBox(height: 12),
           InfoCard(
               icon: Icons.share_outlined,
@@ -5242,8 +5932,9 @@ class FeedbackPage extends StatelessWidget {
               value: store.fbEmail,
               hint: '便于我们回复您',
               onChanged: (v) => store.fbEmail = v),
-          Cta(
-              text: store.busy ? '提交中…' : '提交反馈',
+          MorphCta(
+              text: '提交反馈',
+              busy: store.busy,
               onTap: store.busy ? () {} : store.submitFeedback),
         ],
       ),
@@ -5260,7 +5951,7 @@ const _toolItems = [
     accentSoft,
     accent
   ),
-  ('compress', '图片压缩', '控制质量或目标体积', Icons.compress, accentSoft, accent),
+  ('compress', '图片压缩', '看压缩前后大小', Icons.compress, accentSoft, accent),
   (
     'convert',
     '格式转换',
@@ -5278,9 +5969,23 @@ const _toolItems = [
     ink
   ),
   ('crop', '裁剪旋转', '裁剪、旋转与翻转', Icons.crop_rotate, Color(0xFFF2F3F5), ink),
-  ('watermark', '加水印', '文字水印', Icons.branding_watermark, warnSoft, warn),
+  (
+    'watermark',
+    '加水印',
+    '文字水印 · 实时看效果',
+    Icons.branding_watermark,
+    warnSoft,
+    warn
+  ),
   ('idphoto', '证件照', '标准尺寸与换底色', Icons.badge_outlined, warnSoft, warn),
-  ('stitch', '长图拼接', '竖拼 / 横拼', Icons.view_agenda_outlined, accentSoft, accent),
+  (
+    'stitch',
+    '长图拼接',
+    '竖拼 / 横拼 · 看拼接效果',
+    Icons.view_agenda_outlined,
+    accentSoft,
+    accent
+  ),
   ('exif', '去 EXIF', '清除元数据与定位', Icons.timer_outlined, Color(0xFFF2F3F5), ink),
 ];
 
@@ -5444,18 +6149,82 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
   int width = 1080;
   int rotate = 90;
   String watermark = '极速喵';
+  /// single | tile
+  String wmMode = 'single';
+  /// br bl tr tl c
+  String wmPos = 'br';
+  double wmOpacity = 0.7;
   String idSize = '1cun';
   int bgColor = 0xFFFFFFFF;
   bool stitchVertical = true;
+
+  bool fromCompress = false;
+  bool savedDone = false;
+  int? beforeBytes;
+  int? afterBytes;
+  String? pixelLabel;
 
   Store get store => widget.store;
 
   String? get _originPath => files.isEmpty ? null : files.first.path;
 
   @override
+  void initState() {
+    super.initState();
+    final seed = store.toolSeedPath;
+    fromCompress = store.toolFromCompress;
+    if (seed != null && seed.isNotEmpty) {
+      store.toolSeedPath = null;
+      files.add(XFile(seed));
+      afterPath = seed;
+      // 从转换/改尺寸返回压缩页时，仍视为已保存，可继续调整
+      if (store.toolId == 'compress' && !fromCompress) {
+        savedDone = true;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _refreshMeta();
+        _schedulePreview();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _previewTimer?.cancel();
     super.dispose();
+  }
+
+  String _fmtSize(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+    }
+    if (bytes >= 1024) return '${(bytes / 1024).round()} KB';
+    return '$bytes B';
+  }
+
+  Future<void> _refreshMeta() async {
+    final origin = _originPath;
+    if (origin == null) return;
+    try {
+      final before = await File(origin).length();
+      String? pixels = pixelLabel;
+      final size = await imagePixelSize(origin);
+      if (size != null) {
+        pixels = '${size.width}×${size.height}';
+      }
+      int? after;
+      final ap = afterPath;
+      if (ap != null && ap.isNotEmpty) {
+        after = await File(ap).length();
+      }
+      if (!mounted) return;
+      setState(() {
+        beforeBytes = before;
+        afterBytes = after;
+        if (pixels != null) pixelLabel = pixels;
+      });
+    } catch (_) {}
   }
 
   void _schedulePreview() {
@@ -5474,7 +6243,9 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
       setState(() {
         afterPath = result.path;
         previewing = false;
+        savedDone = false;
       });
+      await _refreshMeta();
     } catch (_) {
       if (!mounted || seq != _previewSeq) return;
       setState(() => previewing = false);
@@ -5493,8 +6264,14 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
       'crop' => rotate == 0
           ? cropCenter(path, saveGallery: saveGallery)
           : rotateImage(path, rotate, saveGallery: saveGallery),
-      'watermark' =>
-        watermarkImage(path, watermark, saveGallery: saveGallery),
+      'watermark' => watermarkImage(
+          path,
+          watermark,
+          mode: wmMode,
+          pos: wmPos,
+          opacity: wmOpacity,
+          saveGallery: saveGallery,
+        ),
       'exif' => stripExif(path, saveGallery: saveGallery),
       'idphoto' => idPhoto(
           path,
@@ -5526,31 +6303,34 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
       width = 1080;
       rotate = 90;
       watermark = '极速喵';
+      wmMode = 'single';
+      wmPos = 'br';
+      wmOpacity = 0.7;
       idSize = '1cun';
       bgColor = 0xFFFFFFFF;
       stitchVertical = true;
       previewing = false;
+      savedDone = false;
       // 效果侧直接回到原图，不自动再套一层处理
       afterPath = _originPath;
+      afterBytes = beforeBytes;
     });
+    if (store.toolId == 'watermark' || store.toolId == 'stitch') {
+      _schedulePreview();
+    }
   }
 
   void _onParamChanged(VoidCallback apply) {
-    setState(apply);
+    setState(() {
+      apply();
+      savedDone = false;
+    });
     _schedulePreview();
   }
 
   Future<void> pick({bool multi = false}) async {
     if (multi) {
-      final list = await picker.pickMultiImage(imageQuality: 95);
-      if (list.isEmpty) return;
-      setState(() {
-        files
-          ..clear()
-          ..addAll(list.take(9));
-        afterPath = files.first.path;
-      });
-      _schedulePreview();
+      await _pickStitch(append: false);
       return;
     }
     final file =
@@ -5561,6 +6341,68 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
         ..clear()
         ..add(file);
       afterPath = file.path;
+      fromCompress = false;
+      savedDone = false;
+      beforeBytes = null;
+      afterBytes = null;
+      pixelLabel = null;
+    });
+    await _refreshMeta();
+    _schedulePreview();
+  }
+
+  /// 拼接：直接打开相册多选；页内可删、拖动排序、再添加。
+  Future<void> _pickStitch({required bool append}) async {
+    if (append && files.length >= 9) {
+      store.show('最多 9 张');
+      return;
+    }
+    final list = await picker.pickMultiImage(imageQuality: 95);
+    if (!mounted || list.isEmpty) return;
+    setState(() {
+      if (!append) {
+        files
+          ..clear()
+          ..addAll(list.take(9));
+      } else {
+        final room = 9 - files.length;
+        files.addAll(list.take(room));
+      }
+      afterPath = files.isEmpty ? null : files.first.path;
+      fromCompress = false;
+      savedDone = false;
+    });
+    if (files.length < 2) {
+      store.show('至少需要 2 张图才能拼接');
+    }
+    _schedulePreview();
+  }
+
+  void _removeStitchAt(int index) {
+    if (index < 0 || index >= files.length) return;
+    setState(() {
+      files.removeAt(index);
+      afterPath = files.isEmpty ? null : files.first.path;
+      savedDone = false;
+    });
+    if (files.isEmpty) {
+      store.show('已清空，请重新添加');
+    } else if (files.length == 1) {
+      store.show('至少再留 2 张才能拼接，可继续添加');
+    }
+    if (files.length >= 2) {
+      _schedulePreview();
+    } else {
+      setState(() => afterPath = files.isEmpty ? null : files.first.path);
+    }
+  }
+
+  void _reorderStitch(int oldIndex, int newIndex) {
+    setState(() {
+      if (newIndex > oldIndex) newIndex -= 1;
+      final item = files.removeAt(oldIndex);
+      files.insert(newIndex, item);
+      savedDone = false;
     });
     _schedulePreview();
   }
@@ -5570,11 +6412,19 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
       store.show('请先选择图片');
       return;
     }
+    if (store.toolId == 'stitch' && files.length < 2) {
+      store.show('至少需要 2 张图才能拼接');
+      return;
+    }
     setState(() => busy = true);
     try {
       final result = await _process(saveGallery: true);
       if (mounted) {
-        setState(() => afterPath = result.path);
+        setState(() {
+          afterPath = result.path;
+          if (store.toolId == 'compress') savedDone = true;
+        });
+        await _refreshMeta();
       }
       store.show(result.message);
     } catch (e) {
@@ -5584,39 +6434,335 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
     }
   }
 
-  Widget _effectPreview() {
+  void _carryTo(String id, String title) {
     final path = afterPath ?? _originPath;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        width: double.infinity,
-        height: 240,
-        color: bg,
-        alignment: Alignment.center,
-        child: path == null
-            ? const Text('—', style: TextStyle(color: ink2))
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.file(
-                    File(path),
-                    fit: BoxFit.contain,
-                    key: ValueKey(path),
+    if (path == null || path.isEmpty) {
+      store.show('请先保存压缩结果');
+      return;
+    }
+    store.openTool(id, title,
+        seedPath: path, fromCompress: true, stackSeed: path);
+  }
+
+  Widget _effectPreview({double height = 240, String? label}) {
+    final path = afterPath ?? _originPath;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (label != null) ...[
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 11, color: ink2, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+        ],
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            width: double.infinity,
+            height: height,
+            color: bg,
+            alignment: Alignment.center,
+            child: path == null
+                ? const Text('—', style: TextStyle(color: ink2))
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.file(
+                        File(path),
+                        fit: BoxFit.contain,
+                        key: ValueKey(path),
+                      ),
+                      if (previewing)
+                        const ColoredBox(
+                          color: Color(0x33000000),
+                          child: Center(
+                            child: SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  if (previewing)
-                    const ColoredBox(
-                      color: Color(0x33000000),
-                      child: Center(
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _stitchThumbs() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 88,
+          child: Row(
+            children: [
+              Expanded(
+                child: ReorderableListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  buildDefaultDragHandles: false,
+                  itemCount: files.length,
+                  onReorder: _reorderStitch,
+                  proxyDecorator: (child, index, animation) {
+                    return Material(
+                      elevation: 6,
+                      borderRadius: BorderRadius.circular(12),
+                      child: child,
+                    );
+                  },
+                  itemBuilder: (context, index) {
+                    final f = files[index];
+                    return ReorderableDelayedDragStartListener(
+                      key: ValueKey('${f.path}-$index'),
+                      index: index,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 10),
                         child: SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
+                          width: 72,
+                          height: 72,
+                          child: Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.file(File(f.path),
+                                    width: 72, height: 72, fit: BoxFit.cover),
+                              ),
+                              Positioned(
+                                top: 4,
+                                right: 4,
+                                child: GestureDetector(
+                                  onTap: () => _removeStitchAt(index),
+                                  child: Container(
+                                    width: 22,
+                                    height: 22,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withOpacity(0.72),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(Icons.close,
+                                        size: 14, color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: 6,
+                                bottom: 6,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withOpacity(0.45),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text('${index + 1}',
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800)),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                    );
+                  },
+                ),
               ),
+              if (files.length < 9)
+                Padding(
+                  padding: const EdgeInsets.only(left: 2),
+                  child: InkWell(
+                    onTap: () => _pickStitch(append: true),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: paper,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: line, style: BorderStyle.solid),
+                      ),
+                      child: const Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.add, color: ink2),
+                          SizedBox(height: 2),
+                          Text('再添加',
+                              style: TextStyle(fontSize: 11, color: ink2)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text('点 × 删除 · 长按拖动调顺序 · 点 + 再添加',
+            style: TextStyle(fontSize: 12, color: ink2, height: 1.45)),
+      ],
+    );
+  }
+
+  Widget _actionRow() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: SizedBox(
+            height: 54,
+            child: OutlinedButton(
+              onPressed: busy ? null : _restore,
+              style: OutlinedButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+              ),
+              child: const Text('恢复',
+                  style:
+                      TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 2,
+          child: Cta(
+              text: busy ? '保存中…' : '保存到相册',
+              color: accent,
+              onTap: busy ? () {} : run),
+        ),
+      ],
+    );
+  }
+
+  Widget _sizeCompare() {
+    final before = beforeBytes;
+    final after = afterBytes;
+    if (before == null) return const SizedBox.shrink();
+    final saved =
+        after == null ? null : (before - after).clamp(0, before);
+    final pct = (after != null && before > 0)
+        ? (((before - after).clamp(0, before) / before) * 100).round()
+        : null;
+    Widget card(String lab, String num, String sub, {bool good = false}) {
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+          decoration: BoxDecoration(
+              color: paper,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: line)),
+          child: Column(
+            children: [
+              Text(lab, style: const TextStyle(fontSize: 11, color: ink2)),
+              const SizedBox(height: 6),
+              Text(num,
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: good ? accent : ink)),
+              const SizedBox(height: 4),
+              Text(sub,
+                  style: const TextStyle(fontSize: 11, color: ink2),
+                  textAlign: TextAlign.center),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            card('压缩前', _fmtSize(before),
+                pixelLabel == null ? '原图体积' : '原图像素 $pixelLabel'),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8),
+              child: Text('→',
+                  style: TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w700, color: ink2)),
+            ),
+            card(
+              '压缩后',
+              after == null ? '计算中…' : _fmtSize(after),
+              pct == null
+                  ? '调质量后更新'
+                  : (pct > 0 ? '约节省 $pct%' : '体积变化很小'),
+              good: true,
+            ),
+          ],
+        ),
+        if (saved != null && saved > 1024) ...[
+          const SizedBox(height: 8),
+          Text('已减小 ${_fmtSize(saved)}',
+              style: const TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w700, color: accent)),
+        ],
+      ],
+    );
+  }
+
+  Widget _continuePanel() {
+    final after = afterBytes;
+    final title = after == null
+        ? '已保存，还要继续调整吗？'
+        : '已保存（${_fmtSize(after)}），还要继续调整吗？';
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: line),
+        gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFF7FBF8), Colors.white]),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          const Text('把刚压好的图直接带进对应工具，不用重新选图。',
+              style: TextStyle(fontSize: 12, color: ink2, height: 1.5)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Cta(
+                    text: '转换格式',
+                    color: accent,
+                    onTap: () => _carryTo('convert', '格式转换')),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SizedBox(
+                  height: 54,
+                  child: OutlinedButton(
+                    onPressed: () => _carryTo('resize', '改尺寸'),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16)),
+                    ),
+                    child: const Text('改尺寸',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -5624,14 +6770,38 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
   @override
   Widget build(BuildContext context) {
     final id = store.toolId;
+    final hint = switch (id) {
+      'compress' => '本地处理，图片不会上传 · 调质量实时看压缩前后大小',
+      'stitch' => '本地拼接 · 从相册多选；可删除、长按拖动调顺序，下面看效果',
+      'watermark' => '本地加水印 · 改文字 / 位置 / 方式，预览立刻变',
+      _ => '本地处理，图片不会上传 · 调参实时看效果',
+    };
     return PageScroll(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CenterBar(title: store.toolTitle, onBack: store.back),
-          const Text('本地处理，图片不会上传 · 调参实时看效果',
-              style: TextStyle(color: ink2, fontSize: 12)),
+          Text(hint, style: const TextStyle(color: ink2, fontSize: 12)),
           const SizedBox(height: 14),
+          if (fromCompress && files.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: accentSoft,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: accent.withOpacity(0.25)),
+              ),
+              child: Text(
+                id == 'resize'
+                    ? '已载入压缩后的图${pixelLabel == null ? '' : '（$pixelLabel）'}，可直接改宽高'
+                    : '已载入压缩后的图${beforeBytes == null ? '' : '（${_fmtSize(beforeBytes!)}）'}，可直接选格式保存',
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w700, color: accent),
+              ),
+            ),
+          ],
           if (files.isEmpty)
             InkWell(
               onTap: () => pick(multi: id == 'stitch'),
@@ -5644,76 +6814,65 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
                     color: paper,
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: line)),
-                child: Text(id == 'stitch' ? '选择多张图片' : '从相册选择图片',
+                child: Text(
+                    id == 'stitch' ? '从相册选择多张图片' : '从相册选择图片',
                     style: const TextStyle(color: ink2)),
               ),
             )
-          else ...[
-            _effectPreview(),
-            if (id == 'stitch') ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final f in files)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.file(File(f.path),
-                          width: 56, height: 56, fit: BoxFit.cover),
-                    ),
-                  InkWell(
-                    onTap: () => pick(multi: true),
-                    child: Container(
-                      width: 56,
-                      height: 56,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                          color: bg,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: line)),
-                      child: const Icon(Icons.add, color: ink2, size: 20),
-                    ),
-                  ),
-                ],
+          else if (id == 'stitch') ...[
+            _stitchThumbs(),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: paper,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: line),
               ),
-            ] else
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => pick(),
-                  icon: const Icon(Icons.photo_library_outlined, size: 16),
-                  label: const Text('更换图片'),
+              child: _effectPreview(
+                height: stitchVertical ? 280 : 160,
+                label: '拼接效果预览',
+              ),
+            ),
+            if (files.length >= 2)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Center(
+                  child: Text(
+                    stitchVertical
+                        ? '竖拼 · ${files.length} 张'
+                        : '横拼 · ${files.length} 张',
+                    style: const TextStyle(fontSize: 12, color: ink2),
+                  ),
                 ),
               ),
+          ] else ...[
+            _effectPreview(),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => pick(),
+                icon: const Icon(Icons.photo_library_outlined, size: 16),
+                label: const Text('更换图片'),
+              ),
+            ),
+            if (id == 'compress') ...[
+              const SizedBox(height: 8),
+              _sizeCompare(),
+            ],
           ],
           const SizedBox(height: 12),
           ..._options(),
           const SizedBox(height: 12),
           if (files.isNotEmpty)
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: busy ? null : _restore,
-                    child: const Text('恢复'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: Cta(
-                      text: busy ? '保存中…' : '保存到相册',
-                      color: accent,
-                      onTap: busy ? () {} : run),
-                ),
-              ],
-            )
+            _actionRow()
           else
             Cta(
-                text: '请先选择图片',
+                text: id == 'stitch' ? '从相册选择多张图片' : '请先选择图片',
                 color: accent,
                 onTap: () => pick(multi: id == 'stitch')),
+          if (id == 'compress' && savedDone && files.isNotEmpty) _continuePanel(),
         ],
       ),
     );
@@ -5793,7 +6952,51 @@ class _ToolWorkPageState extends State<ToolWorkPage> {
               onChanged: (v) {
                 watermark = v;
                 _schedulePreview();
-              })
+              }),
+          const SizedBox(height: 12),
+          const Text('水印方式', style: TextStyle(fontSize: 13, color: ink2)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            ChoiceChip(
+                label: const Text('单条'),
+                selected: wmMode == 'single',
+                onSelected: (_) =>
+                    _onParamChanged(() => wmMode = 'single')),
+            ChoiceChip(
+                label: const Text('平铺'),
+                selected: wmMode == 'tile',
+                onSelected: (_) =>
+                    _onParamChanged(() => wmMode = 'tile')),
+          ]),
+          if (wmMode == 'single') ...[
+            const SizedBox(height: 12),
+            const Text('位置', style: TextStyle(fontSize: 13, color: ink2)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final e in [
+                ('br', '右下'),
+                ('bl', '左下'),
+                ('tr', '右上'),
+                ('tl', '左上'),
+                ('c', '居中'),
+              ])
+                ChoiceChip(
+                    label: Text(e.$2),
+                    selected: wmPos == e.$1,
+                    onSelected: (_) =>
+                        _onParamChanged(() => wmPos = e.$1)),
+            ]),
+          ],
+          const SizedBox(height: 12),
+          Text('透明度 ${(wmOpacity * 100).round()}%',
+              style: const TextStyle(fontSize: 13, color: ink2)),
+          Slider(
+              value: wmOpacity,
+              min: 0.2,
+              max: 1.0,
+              divisions: 16,
+              activeColor: accent,
+              onChanged: (v) => _onParamChanged(() => wmOpacity = v)),
         ];
       case 'idphoto':
         return [
